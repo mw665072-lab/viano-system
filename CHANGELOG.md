@@ -4,6 +4,28 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2026-11-25] — Verification triggers and trial entitlements
+
+### Added
+- Property details (Manage Properties, Dashboard and Messages) now issue the explicit `open_property` verification command. Insurance update cards issue `insurance_review`; the verification panel provides `manual_refresh` when eligible.
+- Typed verification command, status and request APIs, with JWT authentication. Requests poll with GET only, respect retry times, stop on terminal states or after 120 reads, and discard results after a property switch. React effect replay reuses the original command.
+- Verification status shows saved-evidence reuse, last check, next lookup/retry, rollout-disabled and unavailable states, and links to open system reviews. Completed checks reload systems, permit notices and messages.
+- Shared billing capabilities drive valuation, appreciation and verification locks. Upgrade and manage-billing actions use the backend's remediation field. Unknown access hides cached paid data and offers a retry; billing refreshes on focus, navigation, plan changes and paid-through boundaries.
+- Isolated API/polling/entitlement tests: `node --test tests/phase4.test.mjs` (no provider calls).
+
+### Changed
+- Billing locks take priority over upload slots, including accounts below the free property limit. Basic inspection work, manual system controls and reminders remain available.
+- Dashboard quota/touchpoint stats survive an unavailable paid opportunities endpoint. Valuation fetches wait for confirmed access; cached messages refresh when access changes.
+- Manage Properties and Messages each mount one responsive detail panel, avoiding duplicate open commands from hidden desktop/mobile panels.
+- The add-property screen handles structured manage-billing locks and rechecks eligibility after a successful plan change.
+- Completed verification refreshes both the selected property's updates and the monthly message queue counts.
+
+### Deployment and validation
+- Pair with backend migration `5f6a7b8c9d0e` and the Phase 4 capabilities/verification APIs. Set frontend `NEXT_PUBLIC_API_URL` to that backend before building.
+- Verification rollout remains controlled by backend `PROPERTY_VERIFICATION_TRIGGERS_ENABLED` and its allowlist/budget policy. Flag-off is a normal UI state. This frontend work does not apply migrations or enable providers.
+- Production build, standalone TypeScript and 14 isolated tests pass. Existing repository lint violations remain; integration changes add none. Run `node node_modules/typescript/bin/tsc --noEmit --incremental false` separately because the existing Next.js configuration ignores TypeScript build errors.
+- Before enabling the pilot, validate authenticated staging flows for paid/free/payment-held users, cached and fresh checks, review confirmation, property switching, and billing downgrade. No live provider validation was performed here.
+
 ## [2026-11-18] — Permit Checks & System Update Checks (pairs with backend PR #72)
 
 Before messages that mention a system's age reach the Realtor, the backend checks PropertyLens building permits. When a permit suggests a system was replaced, Viano asks the Realtor with a **System Update Check** and holds the messages about that system until it's answered. Nothing changes for Realtors until the backend's permit checks are switched on, except the handling in "Prepare and Copy" below, which is needed as soon as the backend is deployed.

@@ -671,6 +671,7 @@ const AddPropertyPage = () => {
 
     // Limit reached state
     if (canAddProperty && !canAddProperty.allowed) {
+        const managesBilling = canAddProperty.billing_action === "manage_billing" || canAddProperty.past_due;
         return (
             <div className="min-h-screen bg-gray-50 dark:bg-[#0f0f0f] p-6 flex items-center justify-center">
                 <Card className="max-w-md w-full p-8 rounded-[32px] border-0 dark:bg-[#1a1a1a] dark:border dark:border-white/10 shadow-xl text-center">
@@ -678,14 +679,14 @@ const AddPropertyPage = () => {
                         <ShieldAlert className="w-8 h-8 text-amber-500" />
                     </div>
                     <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-2">
-                        {canAddProperty.past_due ? "Payment Required" : "Limit Reached"}
+                        {managesBilling ? "Billing Needs Attention" : "Limit Reached"}
                     </h2>
                     <p className="text-gray-600 dark:text-gray-300 mb-8 whitespace-pre-wrap">
                         {canAddProperty.reason || "You have reached the limit of properties for your current plan."}
                     </p>
 
                     <div className="space-y-3">
-                        {canAddProperty.past_due ? (
+                        {managesBilling ? (
                             <Button
                                 onClick={handleUpdatePayment}
                                 disabled={isOpeningPortal}
@@ -694,7 +695,7 @@ const AddPropertyPage = () => {
                                 {isOpeningPortal ? (
                                     <Loader2 className="w-4 h-4 animate-spin" />
                                 ) : (
-                                    "Update Payment Method"
+                                    "Manage Billing"
                                 )}
                             </Button>
                         ) : canAddProperty.requires_subscription ? (
@@ -722,7 +723,7 @@ const AddPropertyPage = () => {
                     </div>
                 </Card>
 
-                <UpgradeModal open={upgradeOpen} onClose={() => setUpgradeOpen(false)} />
+                <UpgradeModal open={upgradeOpen} onClose={() => setUpgradeOpen(false)} onChanged={() => { billingAPI.canAddProperty().then(setCanAddProperty).catch(() => setError("Could not recheck property access. Please refresh the page.")); }} />
             </div>
         );
     }

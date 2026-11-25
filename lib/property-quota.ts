@@ -1,4 +1,5 @@
 // lib/property-quota.ts - Plan-limit and upload-slot helpers
+import { capabilityAction } from '@/lib/verification-flow';
 //
 // Two numbers to keep apart:
 // - `remaining`: properties the user can still CONFIRM (plan limit − active). Drafts don't count.
@@ -65,6 +66,11 @@ export interface UploadBlocker {
  * `planAction` is the resolved button for `remaining === 0` (see resolvePlanLimitAction).
  */
 export function getUploadBlocker(q: BulkUploadQuotaResponse, planAction: LimitAction | null): UploadBlocker | null {
+    if (q.billing_lock) {
+        const action = capabilityAction(q.billing_lock);
+        return { action, message: action === 'update_payment'
+            ? 'Review your billing details before adding properties.' : planLimitMessage(action) };
+    }
     if (uploadSlots(q) > 0) return null;
     if (q.remaining > 0) {
         return { action: 'review_drafts', message: draftsBlockingMessage(pendingDrafts(q)) };
@@ -90,6 +96,8 @@ export function getPlanLimitError(err: unknown): { message: string; requiresSubs
 
 /** Pick the button for a billing status when the plan limit (not drafts) is the blocker. */
 export function limitActionFromStatus(status: BillingStatusResponse | null): LimitAction {
+    const capability = status?.capabilities?.permit_verification;
+    if (capability && !capability.allowed) return capabilityAction(capability);
     if (status?.subscription?.status === 'past_due') return 'update_payment';
     if (status && !status.has_subscription) return 'subscribe';
     return 'upgrade';
@@ -101,14 +109,18 @@ export function limitActionFromStatus(status: BillingStatusResponse | null): Lim
  * Pass `undefined` when there's no 402 to read (e.g. the quota already shows `remaining: 0`).
  */
 export async function resolvePlanLimitAction(requiresSubscription?: boolean): Promise<LimitAction> {
-    if (requiresSubscription === true) return 'subscribe';
+
     let status: BillingStatusResponse | null = null;
     try {
         status = await billingAPI.getStatus();
     } catch {
         // Fall through to the safest generic choice below.
     }
+    const capability = status?.capabilities?.permit_verification;
+    if (capability && !capability.allowed) return capabilityAction(capability);
     if (status?.subscription?.status === 'past_due') return 'update_payment';
+    if (!status) return 'update_payment';
+    if (requiresSubscription === true) return 'subscribe';
     if (requiresSubscription === undefined) return limitActionFromStatus(status);
     return 'upgrade';
 }

@@ -83,7 +83,7 @@ export function useUploadQuota(enabled = true): UseUploadQuotaResult {
         quota,
         isLoading,
         error,
-        slots: quota ? uploadSlots(quota) : 0,
+        slots: quota && !quota.billing_lock ? uploadSlots(quota) : 0,
         blocker: quota ? getUploadBlocker(quota, planAction) : null,
         refresh,
     };

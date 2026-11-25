@@ -1,4 +1,6 @@
 "use client";
+import { CapabilitiesProvider } from "@/components/billing/capabilities";
+import { getCurrentUserId } from "@/lib/api";
 import { usePathname, useRouter } from "next/navigation";
 import { type ReactNode, useState, useEffect } from "react";
 import Navbar from "../navbar";
@@ -53,6 +55,7 @@ const Layout = ({ children }: LayoutProps) => {
     };
 
     return (
+        <CapabilitiesProvider key={getCurrentUserId() ?? "anonymous"}>
         <div className="flex flex-col h-screen">
             <div className="flex flex-1 overflow-hidden">
                 {/* Sidebar - hidden on mobile */}
@@ -141,6 +144,7 @@ const Layout = ({ children }: LayoutProps) => {
                 </div>
             </div>
         </div>
+        </CapabilitiesProvider>
     );
 };
 

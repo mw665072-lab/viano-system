@@ -1,4 +1,5 @@
 "use client"
+import { VerificationPanel } from "@/components/manage-properties/verification-panel"
 
 import React from "react"
 import { ArrowLeft, CalendarCheck, ChevronRight, SearchX } from "lucide-react"
@@ -53,6 +54,7 @@ export function PropertyUpdatesPanel({
   return (
     <div className="flex flex-col h-full relative overflow-hidden">
       <div className="flex-1 overflow-y-auto">
+        {data && <VerificationPanel propertyId={data.property_id} onResolved={onRetry} />}
         {/* Header */}
         <div className="p-4 sm:p-6">
           <div className="flex items-center gap-3 sm:gap-4">

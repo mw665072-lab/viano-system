@@ -1,4 +1,5 @@
 "use client"
+import { useCapabilities } from "@/components/billing/capabilities"
 
 import React, { useState, useEffect, useCallback } from "react"
 import { Home, CalendarDays, ArrowRight } from "lucide-react"
@@ -62,6 +63,8 @@ const ICONS: Record<string, React.ReactNode> = {
 }
 
 export default function DashboardStatsCard() {
+  const { capabilities } = useCapabilities()
+  const canValue = capabilities.property_valuation?.allowed === true
   const [activeCount, setActiveCount] = useState<number>(0)
   const [maxAllowed, setMaxAllowed] = useState<number>(0)
   // Unconfirmed drafts: shown next to plan usage, never counted in it.
@@ -75,20 +78,20 @@ export default function DashboardStatsCard() {
       const [quotaResult, touchpointsResult, opportunitiesResult] = await Promise.all([
         propertyAPI.getBulkUploadQuota(),
         propertyAPI.getUpcomingTouchpoints(180),
-        propertyAPI.getOpportunities(),
+        canValue ? propertyAPI.getOpportunities().catch(() => null) : Promise.resolve(null),
       ])
 
       setActiveCount(quotaResult.current_count)
       setMaxAllowed(quotaResult.max_allowed)
       setDraftCount(pendingDrafts(quotaResult))
       setUpcomingTouchpoints(touchpointsResult.count)
-      setOpportunitiesCount(opportunitiesResult.total_opportunities)
+      setOpportunitiesCount(opportunitiesResult?.total_opportunities ?? 0)
     } catch (err) {
       console.error("Stats fetch error:", err)
     } finally {
       setIsLoading(false)
     }
-  }, [])
+  }, [canValue])
 
   useEffect(() => {
     fetchData()
@@ -101,7 +104,7 @@ export default function DashboardStatsCard() {
       case "upcoming-touchpoints":
         return upcomingTouchpoints
       case "property-opportunities":
-        return opportunitiesCount
+        return canValue ? opportunitiesCount : 0
       default:
         return 0
     }
@@ -125,7 +128,7 @@ export default function DashboardStatsCard() {
       case "upcoming-touchpoints":
         return "Next 180 Days"
       case "property-opportunities":
-        return "PROPERTIES"
+        return canValue ? "PROPERTIES" : "Paid feature"
       default:
         return ""
     }
@@ -175,7 +178,7 @@ export default function DashboardStatsCard() {
                       className={`text-3xl md:text-4xl font-bold leading-tight ${stat.valueColor}`}
                       style={{ fontFamily: "Manrope, sans-serif" }}
                     >
-                      {value}
+                      {stat.id === "property-opportunities" && !canValue ? "—" : value}
                     </span>
                     <span
                       className="text-sm text-gray-500 dark:text-gray-400 font-medium leading-tight"

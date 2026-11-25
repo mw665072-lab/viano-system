@@ -79,7 +79,7 @@ function MessagesQueue() {
       data={propertyReq.data}
       isLoading={propertyReq.isLoading || (!!propertyId && !month)}
       error={propertyReq.error}
-      onRetry={propertyReq.retry}
+      onRetry={() => { propertyReq.retry(); refreshMonth() }}
       onClose={closeProperty}
       onOpenItem={openItem}
       activeItemId={itemId}
@@ -112,11 +112,10 @@ function MessagesQueue() {
         {/* Right: the property's updates */}
         {panel && (
           <>
-            <div className="hidden lg:flex lg:flex-col flex-1 min-w-0 bg-white dark:bg-[#1a1a1a] border border-gray-100 dark:border-white/10 rounded-2xl overflow-hidden relative">
+            <div className="fixed inset-0 z-50 lg:relative lg:inset-auto lg:z-auto flex flex-col flex-1 min-w-0 bg-white dark:bg-[#1a1a1a] border border-gray-100 dark:border-white/10 lg:rounded-2xl overflow-hidden">
               {panel}
             </div>
-            {/* Phones: full-screen overlay, like the Manage Properties detail */}
-            <div className="lg:hidden fixed inset-0 z-50 bg-white dark:bg-[#1a1a1a] overflow-y-auto">{panel}</div>
+
           </>
         )}
       </div>
