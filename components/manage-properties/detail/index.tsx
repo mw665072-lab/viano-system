@@ -1,5 +1,6 @@
 "use client"
 import { VerificationPanel } from "@/components/manage-properties/verification-panel";
+import { OnboardingSummary } from "@/components/manage-properties/onboarding/summary";
 import { FeatureAccessNotice, useCapabilities } from "@/components/billing/capabilities";
 
 import { useState, useEffect, useRef } from "react"
@@ -570,6 +571,8 @@ export function PropertyDetailPanel({
                             </span>
                         </div>
                     </div>
+
+                    {!property.isDraft && !isReadOnly && <OnboardingSummary key={property.id} propertyId={property.id} />}
 
                     {/* Systems Section */}
                     {!property.isDraft && (

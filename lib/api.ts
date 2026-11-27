@@ -1,3 +1,4 @@
+import type { DraftForm, DraftPatch, DraftReview, OnboardingJob, OnboardingUpload, OnboardingConfirmation, DocumentKind, InterestTaxonomy, InterestSearch } from "./onboarding";
 // lib/api.ts - API Service Layer for VianoSystems
 // Updated to match exact backend OpenAPI schemas
 // Includes JWT refresh token handling and 401 interceptor
@@ -146,7 +147,7 @@ async function apiRequest<T>(
 ): Promise<T> {
     const url = `${API_BASE_URL}${endpoint}`;
 
-    const defaultHeaders: HeadersInit = buildFetchHeaders();
+    const defaultHeaders: HeadersInit = buildFetchHeaders({}, !(typeof FormData !== "undefined" && options.body instanceof FormData));
 
     const config: RequestInit = {
         ...options,
@@ -2443,3 +2444,29 @@ export function getStoredUserInfo(): { userId: string | null; email: string | nu
         name: localStorage.getItem('userName'),
     };
 }
+
+
+// Structured Add Property flow. Mutations always carry the last reviewed revision.
+export const onboardingAPI = {
+    create: (fields: Partial<DraftForm> = {}) => apiRequest<DraftReview>('/api/property/drafts', { method: 'POST', body: JSON.stringify(fields) }),
+    review: (id: string) => apiRequest<DraftReview>(`/api/property/my-properties/${encodeURIComponent(id)}/review`),
+    enable: (id: string) => apiRequest<DraftReview>(`/api/property/my-properties/${encodeURIComponent(id)}/onboarding`, { method: 'POST' }),
+    save: (id: string, patch: DraftPatch) => apiRequest<DraftReview>(`/api/property/my-properties/${encodeURIComponent(id)}/draft`, { method: 'PATCH', body: JSON.stringify(patch) }),
+    confirm: (id: string, patch: DraftPatch & { confirm_conflict?: boolean }) => apiRequest<OnboardingConfirmation>(`/api/property/my-properties/${encodeURIComponent(id)}/confirm`, { method: 'POST', body: JSON.stringify(patch) }),
+    upload: (file: File, kind: DocumentKind, id?: string) => {
+        const body = new FormData();
+        body.append('file', file);
+        const query = new URLSearchParams({ doc_type: kind });
+        if (id) query.set('property_id', id);
+        return apiRequest<OnboardingUpload>(`/api/property/upload-and-extract?${query}`, { method: 'POST', body });
+    },
+    getJob: (id: string, signal?: AbortSignal) => apiRequest<OnboardingJob>(`/api/property/extraction-jobs/${encodeURIComponent(id)}`, { signal }),
+    retryJob: (id: string) => apiRequest<OnboardingJob>(`/api/property/extraction-jobs/${encodeURIComponent(id)}/retry`, { method: 'POST' }),
+    taxonomy: () => apiRequest<InterestTaxonomy>('/api/interests/taxonomy'),
+    searchInterests: (q: string, category: string, offset = 0, signal?: AbortSignal) => {
+        const query = new URLSearchParams({ q, offset: String(offset), limit: '25' });
+        if (category) query.set('category_id', category);
+        return apiRequest<InterestSearch>(`/api/interests/search?${query}`, { signal });
+    },
+    updateInterests: (id: string, revision: number, interests: DraftForm['interests']) => apiRequest<DraftReview>(`/api/property/my-properties/${encodeURIComponent(id)}/interests`, { method: 'PUT', body: JSON.stringify({ expected_revision: revision, interests }) }),
+};

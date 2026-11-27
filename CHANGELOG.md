@@ -4,6 +4,28 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2026-11-27] — Structured property onboarding integration
+
+### Added
+- One review flow for manual drafts, individual PDF uploads, bulk intake and resumed drafts. Upload results retain their exact property and job IDs; additional reports attach to the same property.
+- Durable extraction/processing status with bounded GET polling, cancellation on navigation and explicit retries using the replacement job ID. Confirmation starts processing through the backend confirmation endpoint only.
+- Editable property details, explicit acceptance of extracted identity/system suggestions, separate system units, targeted improvements, replacement scope/year/material, private values/notes, and structured credit choices. Inspection dates and documents remain optional; inspection-based ages require a date.
+- Searchable client-interest taxonomy, category counts, custom interests with parent context, school affiliations and pet names. Custom text stays unverified, duplicates are prevented, and related interests are never selected automatically.
+- Confirmed properties expose saved improvement/interest counts and a link back to review details and edit interests.
+- Automated onboarding contract tests and mocked Playwright browser scenarios. Browser tests use port 3100, fake authentication and intercepted APIs; they do not call storage, extraction, billing or paid providers.
+
+### Changed
+- Draft saves use `expected_revision` and send changed fields only. Server-owned metadata is excluded, and unchanged sale facts retain their provenance.
+- Revision conflicts preserve local edits and offer an explicit comparison/rebase. Quota and ownership conflicts reload the server revision after the backend commits edits. Transferring an existing property requires a separate explicit confirmation.
+- Legacy drafts opt into the structured flow explicitly and retain their previous notes for review. Confirmed legacy properties keep their existing controls.
+- Unsaved edits warn before leaving; responsive review controls support mobile use. PDF validation, attachment limits and linked-document removal checks provide immediate feedback.
+
+### Deployment and validation
+- Requires the backend onboarding APIs and migration `4e5f6a7b8c9d`, followed by the verification/trial migration `5f6a7b8c9d0e` for the combined Phase 4 release. This frontend change does not apply migrations or enable provider flags.
+- Run `npm test`, `npm run test:browser`, `npm run typecheck`, and `npm run build`. Install the test browser once with `npx playwright install chromium`.
+- Validation: 26 API/logic tests and 12 browser scenarios passed, along with standalone TypeScript, targeted lint for the new flow/tests and the production build. Desktop and mobile review screenshots were inspected. Existing repository-wide lint issues remain outside this change.
+- Before rollout, smoke-test authenticated staging uploads, durable storage, real extraction and generated reminders. Mocked UI/contract tests do not verify those deployed services.
+
 ## [2026-11-25] — Verification triggers and trial entitlements
 
 ### Added
