@@ -1,4 +1,5 @@
 "use client"
+import { FeatureGate } from "@/components/billing/capabilities"
 
 import React, { useState, useEffect, useCallback } from "react"
 import { ChevronRight, TrendingUp, ArrowRight } from "lucide-react"
@@ -8,6 +9,10 @@ import { propertyAPI, PropertyOpportunityItem } from "@/lib/api"
 import { Skeleton } from "@/components/ui/skeleton"
 
 export function TopEquityOpportunities() {
+  return <FeatureGate feature="property_valuation"><TopEquityOpportunitiesContent /></FeatureGate>
+}
+
+function TopEquityOpportunitiesContent() {
   const [properties, setProperties] = useState<PropertyOpportunityItem[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)

@@ -1,6 +1,7 @@
 "use client";
-import React, { useEffect, useState, useMemo, useCallback } from 'react'
-import { useRouter } from 'next/navigation';
+import { useCapabilities } from "@/components/billing/capabilities";
+import React, { useEffect, useState, useMemo, useCallback, Suspense } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation';
 import { PropertyList } from '@/components/manage-properties/list';
 import { PropertyDetailPanel } from '@/components/manage-properties/detail';
 import { AlertCircle, Loader2, X, Upload, FileText, Trash2 } from 'lucide-react';
@@ -94,8 +95,14 @@ function getStatusConfig(processStatus: string | undefined) {
 
 
 
+/** Status filter values that can be deep-linked via ?status=. */
+const STATUS_FILTERS = ['Draft', 'Pending', 'Completed'];
+
 const Page = () => {
+    const { capabilities, revision: accessRevision } = useCapabilities();
+    const canValue = capabilities.property_valuation?.allowed === true;
     const router = useRouter();
+    const searchParams = useSearchParams();
     const [currentPage, setCurrentPage] = useState(1);
     const [selectedProperty, setSelectedProperty] = useState<Property | null>(null);
     const [properties, setProperties] = useState<Property[]>([]);
@@ -105,9 +112,14 @@ const Page = () => {
     // Stored CMA valuations for all active properties, fetched once via the batch endpoint
     // (no per-property loop). Keyed by property_id; a missing entry means "valuation pending".
     const [cmaMap, setCmaMap] = useState<Map<string, CMAResponse>>(new Map());
-    const [isCmaLoading, setIsCmaLoading] = useState(true);
+    const [cmaRevision, setCmaRevision] = useState(-1);
+    const isCmaLoading = canValue && cmaRevision !== accessRevision;
     const [searchQuery, setSearchQuery] = useState('');
-    const [statusFilter, setStatusFilter] = useState('All Status');
+    // Deep link: ?status=Draft (from the "Review drafts" button) pre-selects the status filter.
+    const [statusFilter, setStatusFilter] = useState(() => {
+        const status = searchParams.get('status');
+        return status && STATUS_FILTERS.includes(status) ? status : 'All Status';
+    });
     const [isDownloading, setIsDownloading] = useState(false);
     const [downloadError, setDownloadError] = useState<string | null>(null);
 
@@ -249,20 +261,16 @@ const Page = () => {
         };
         loadData();
 
-        // Fetch every active property's stored CMA in one batch call (a DB read, so it's cheap
-        // on load — no per-property loop). Non-fatal: the value card falls back to "pending".
-        const loadCma = async () => {
-            try {
-                const valuations = await propertyAPI.getCMABatch();
-                setCmaMap(new Map(valuations.map(v => [v.property_id, v])));
-            } catch (err) {
-                console.error('Error fetching CMA batch:', err);
-            } finally {
-                setIsCmaLoading(false);
-            }
-        };
-        loadCma();
     }, [fetchPropertiesWithStatus]);
+
+    useEffect(() => {
+        let live = true;
+        if (canValue) propertyAPI.getCMABatch().then(values => {
+            if (live) setCmaMap(new Map(values.map(value => [value.property_id, value])));
+        }).catch(() => { if (live) setCmaMap(new Map()); })
+            .finally(() => { if (live) setCmaRevision(accessRevision); });
+        return () => { live = false; };
+    }, [canValue, accessRevision]);
 
     // Use ref to track if there are active processes (avoids stale closure)
     const hasActiveProcessRef = React.useRef(false);
@@ -788,10 +796,10 @@ const Page = () => {
                 {selectedProperty && selectedDetail && (
                     <>
                         {/* Desktop Detail Panel */}
-                        <div className="hidden lg:flex lg:flex-col flex-1 bg-white dark:bg-[#1a1a1a] border border-gray-100 dark:border-white/10 rounded-2xl overflow-hidden relative">
+                        <div className="fixed inset-0 z-50 lg:relative lg:inset-auto lg:z-auto flex flex-col flex-1 bg-white dark:bg-[#1a1a1a] border border-gray-100 dark:border-white/10 lg:rounded-2xl overflow-hidden">
                             <PropertyDetailPanel
                                 property={selectedDetail}
-                                cma={cmaMap.get(selectedProperty.id) ?? null}
+                                cma={canValue && cmaRevision === accessRevision ? cmaMap.get(selectedProperty.id) ?? null : null}
                                 cmaLoading={isCmaLoading}
                                 onCmaRefreshed={handleCmaRefreshed}
                                 onClose={handleCloseDetail}
@@ -808,26 +816,6 @@ const Page = () => {
                             )}
                         </div>
 
-                        {/* Mobile Full-Screen Overlay */}
-                        <div className="lg:hidden fixed inset-0 z-50 bg-white dark:bg-[#1a1a1a] overflow-y-auto">
-                            <PropertyDetailPanel
-                                property={selectedDetail}
-                                cma={cmaMap.get(selectedProperty.id) ?? null}
-                                cmaLoading={isCmaLoading}
-                                onCmaRefreshed={handleCmaRefreshed}
-                                onClose={handleCloseDetail}
-                                onEdit={() => handleOpenEditModal(selectedProperty)}
-                                onDownload={() => handleDownload(selectedProperty.id)}
-                                onDelete={() => openDeleteModal(selectedProperty.id)}
-                                onContinueSetup={() => router.push(`/manage-properties/add-properties?draft=${selectedProperty.id}`)}
-                                onShowToast={showToast}
-                            />
-                            {isDownloading && (
-                                <div className="absolute inset-0 bg-white/80 flex items-center justify-center">
-                                    <Loader2 className="h-8 w-8 animate-spin text-primary" />
-                                </div>
-                            )}
-                        </div>
                     </>
                 )}
             </div>
@@ -1031,4 +1019,11 @@ const Page = () => {
     )
 }
 
-export default Page
+// useSearchParams (for ?status=) needs a Suspense boundary for static prerendering.
+const ManagePropertiesPage = () => (
+    <Suspense fallback={<div className="h-full bg-[#F8F9FB] dark:bg-[#0f0f0f]" />}>
+        <Page />
+    </Suspense>
+)
+
+export default ManagePropertiesPage

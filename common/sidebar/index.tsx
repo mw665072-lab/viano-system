@@ -2,6 +2,7 @@
 import { Home, Building2, User, LogOut, Shield, Lock, LayoutDashboard, MessageSquare, Sparkles } from "lucide-react";
 import { useRouter, usePathname } from 'next/navigation';
 import { clearAuth, getStoredUserInfo } from '@/lib/api';
+import { brokerAPI } from '@/lib/brokerages';
 import { ThemeToggle } from '@/common/theme/theme-toggle';
 import { useSmsConsent } from '@/common/sms-consent/sms-consent-provider';
 import { UpgradeModal } from '@/components/billing/upgrade-modal';
@@ -43,15 +44,26 @@ export default function Sidebar({ onClose }: SidebarProps) {
     }
   }, []);
 
+  const [brokerMember, setBrokerMember] = useState(false);
+  useEffect(() => {
+    let active = true;
+    brokerAPI.me().then(result => { if (active) setBrokerMember(Boolean(result.membership)); }).catch(() => { if (active) setBrokerMember(false); });
+    return () => { active = false; };
+  }, [pathname]);
+
   const menuItems = [
+    ...(brokerMember ? [{ id: 'broker', label: 'Brokerage', icon: Building2, href: '/broker' }] : []),
     { id: "dashboard", label: "Dashboard", icon: LayoutDashboard, href: "/dashboard" },
+    { id: "messages", label: "Messages", icon: MessageSquare, href: "/messages" },
     { id: "properties", label: "Manage Properties", icon: Building2, href: "/manage-properties" },
     { id: "shield", label: "Shield", icon: Shield, href: "/shield", badge: "BETA" },
     { id: "contractors", label: "Contractors", icon: Lock, href: "/contractors", locked: true },
   ];
 
   const getActiveId = () => {
+    if (pathname.startsWith('/broker')) return 'broker';
     if (pathname === '/dashboard' || pathname === '/') return 'dashboard';
+    if (pathname.startsWith('/messages')) return 'messages';
     if (pathname.startsWith('/manage-properties') || pathname.startsWith('/add-properties')) return 'properties';
     if (pathname.startsWith('/shield')) return 'shield';
     if (pathname.startsWith('/contractors')) return 'contractors';

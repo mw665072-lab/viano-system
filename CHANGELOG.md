@@ -1,8 +1,174 @@
 # Changelog
 
+## 2026-11-30 - Broker management
+
+Branch: `feat/phase4-broker-management`.
+
+- Added broker overview, roster/invitations, allocations, read-only portfolio/detail, settings, operation status and audit screens. Navigation uses current server membership/capabilities.
+- Added verified-email invitation preview/acceptance and explicit agent consent to enroll selected confirmed properties. Personal properties are not automatically shared.
+- Added revision-guarded previews and confirmation for batch store, activate and reassign operations. Show pending delivery/processing blockers and preserve inputs on recoverable conflicts.
+- Added removal previews, capacity feedback, short-lived document links and permitted contact/assignment history. Private agent notes/amounts remain outside broker views.
+- Read-only polling never sends client messages or starts provider work. Invitation links are shared manually. Responsive desktop/mobile layouts were reviewed.
+- Requires backend migration `7b8c9d0e1f2a` after celebration migration `6a7b8c9d0e1f`, operator provisioning and `BROKER_MANAGEMENT_ENABLED=true`. Migrations were validated on disposable PostgreSQL; the configured application/test database has not been migrated by this work.
+- Validation: all 26 API/logic tests and 23 browser scenarios passed (7 broker, 4 celebration, 12 onboarding), plus standalone TypeScript, targeted ESLint and production build. Final copy edits passed TypeScript, lint and all seven broker scenarios again.
+- Staging authentication/storage/delivery smoke tests and custody/billing/retention review remain rollout steps. Pooled brokerage billing is outside this release.
+
+
+## 2026-11-27 - Celebration calendar and outreach review
+
+Branch: `feat/phase4-celebration-calendar`.
+
+- Added `/messages/celebrations`, linked from Messages, with a reviewed 2027 shortlist and explicit grouping of the same client's properties.
+- Show matching occasions from verified interests, annual capacity, planned/skipped occasions and contact history. Agents personalize messages before adding them to the queue.
+- Added a celebration queue-card editor with optimistic revision checks and skip controls. Saving wording requires the current prepared draft to be reviewed again; copy remains separate from contact.
+- No automatic client send or provider lookup. Fixed dates and the two-celebration/five-touchpoint budgets are enforced by the backend.
+- Requires backend migration `6a7b8c9d0e1f`. Initial catalog has ten occasions; other years and the full source workbook are not automatically imported.
+- Browser validation: all 16 tests passed, including four celebration tests and 12 existing onboarding tests. Standalone TypeScript, targeted lint, all 12 onboarding API/logic tests and the production build passed. Desktop/mobile screenshots were reviewed.
+
+
 All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [2026-11-27] — Structured property onboarding integration
+
+### Added
+- One review flow for manual drafts, individual PDF uploads, bulk intake and resumed drafts. Upload results retain their exact property and job IDs; additional reports attach to the same property.
+- Durable extraction/processing status with bounded GET polling, cancellation on navigation and explicit retries using the replacement job ID. Confirmation starts processing through the backend confirmation endpoint only.
+- Editable property details, explicit acceptance of extracted identity/system suggestions, separate system units, targeted improvements, replacement scope/year/material, private values/notes, and structured credit choices. Inspection dates and documents remain optional; inspection-based ages require a date.
+- Searchable client-interest taxonomy, category counts, custom interests with parent context, school affiliations and pet names. Custom text stays unverified, duplicates are prevented, and related interests are never selected automatically.
+- Confirmed properties expose saved improvement/interest counts and a link back to review details and edit interests.
+- Automated onboarding contract tests and mocked Playwright browser scenarios. Browser tests use port 3100, fake authentication and intercepted APIs; they do not call storage, extraction, billing or paid providers.
+
+### Changed
+- Draft saves use `expected_revision` and send changed fields only. Server-owned metadata is excluded, and unchanged sale facts retain their provenance.
+- Revision conflicts preserve local edits and offer an explicit comparison/rebase. Quota and ownership conflicts reload the server revision after the backend commits edits. Transferring an existing property requires a separate explicit confirmation.
+- Legacy drafts opt into the structured flow explicitly and retain their previous notes for review. Confirmed legacy properties keep their existing controls.
+- Unsaved edits warn before leaving; responsive review controls support mobile use. PDF validation, attachment limits and linked-document removal checks provide immediate feedback.
+
+### Deployment and validation
+- Requires the backend onboarding APIs and migration `4e5f6a7b8c9d`, followed by the verification/trial migration `5f6a7b8c9d0e` for the combined Phase 4 release. This frontend change does not apply migrations or enable provider flags.
+- Run `npm test`, `npm run test:browser`, `npm run typecheck`, and `npm run build`. Install the test browser once with `npx playwright install chromium`.
+- Validation: 26 API/logic tests and 12 browser scenarios passed, along with standalone TypeScript, targeted lint for the new flow/tests and the production build. Desktop and mobile review screenshots were inspected. Existing repository-wide lint issues remain outside this change.
+- Before rollout, smoke-test authenticated staging uploads, durable storage, real extraction and generated reminders. Mocked UI/contract tests do not verify those deployed services.
+
+## [2026-11-25] — Verification triggers and trial entitlements
+
+### Added
+- Property details (Manage Properties, Dashboard and Messages) now issue the explicit `open_property` verification command. Insurance update cards issue `insurance_review`; the verification panel provides `manual_refresh` when eligible.
+- Typed verification command, status and request APIs, with JWT authentication. Requests poll with GET only, respect retry times, stop on terminal states or after 120 reads, and discard results after a property switch. React effect replay reuses the original command.
+- Verification status shows saved-evidence reuse, last check, next lookup/retry, rollout-disabled and unavailable states, and links to open system reviews. Completed checks reload systems, permit notices and messages.
+- Shared billing capabilities drive valuation, appreciation and verification locks. Upgrade and manage-billing actions use the backend's remediation field. Unknown access hides cached paid data and offers a retry; billing refreshes on focus, navigation, plan changes and paid-through boundaries.
+- Isolated API/polling/entitlement tests: `node --test tests/phase4.test.mjs` (no provider calls).
+
+### Changed
+- Billing locks take priority over upload slots, including accounts below the free property limit. Basic inspection work, manual system controls and reminders remain available.
+- Dashboard quota/touchpoint stats survive an unavailable paid opportunities endpoint. Valuation fetches wait for confirmed access; cached messages refresh when access changes.
+- Manage Properties and Messages each mount one responsive detail panel, avoiding duplicate open commands from hidden desktop/mobile panels.
+- The add-property screen handles structured manage-billing locks and rechecks eligibility after a successful plan change.
+- Completed verification refreshes both the selected property's updates and the monthly message queue counts.
+
+### Deployment and validation
+- Pair with backend migration `5f6a7b8c9d0e` and the Phase 4 capabilities/verification APIs. Set frontend `NEXT_PUBLIC_API_URL` to that backend before building.
+- Verification rollout remains controlled by backend `PROPERTY_VERIFICATION_TRIGGERS_ENABLED` and its allowlist/budget policy. Flag-off is a normal UI state. This frontend work does not apply migrations or enable providers.
+- Production build, standalone TypeScript and 14 isolated tests pass. Existing repository lint violations remain; integration changes add none. Run `node node_modules/typescript/bin/tsc --noEmit --incremental false` separately because the existing Next.js configuration ignores TypeScript build errors.
+- Before enabling the pilot, validate authenticated staging flows for paid/free/payment-held users, cached and fresh checks, review confirmation, property switching, and billing downgrade. No live provider validation was performed here.
+
+## [2026-11-18] — Permit Checks & System Update Checks (pairs with backend PR #72)
+
+Before messages that mention a system's age reach the Realtor, the backend checks PropertyLens building permits. When a permit suggests a system was replaced, Viano asks the Realtor with a **System Update Check** and holds the messages about that system until it's answered. Nothing changes for Realtors until the backend's permit checks are switched on, except the handling in "Prepare and Copy" below, which is needed as soon as the backend is deployed.
+
+### Added
+- **System Update Check card** (`components/messages/system-update-check.tsx`). It opens from the Messages list like any update, with the new kind badge "System update check".
+  - **Shows** what PropertyLens found: permit number, status and its date, issue date, work description and any inspections on the permit, plus why Viano is asking (Scenario B: open permit; D: details not conclusive; A_shadow: a completed replacement Viano would have applied automatically).
+  - **Yes, replaced:** a date (not in the future), "I only know the month", and an optional note. When the permit doesn't say which unit, the Realtor picks the system from the permit's candidates, with names loaded from the property's systems. Calls `POST /api/property/verifications/{id}/confirm`.
+  - **No:** "Not replaced yet" (asked again in about 3 months, or sooner if the permit changes), "The permit is about something else" or "The permit isn't for this home" (not asked again unless the permit changes), with an optional note. Calls `.../reject`.
+  - **If the system was changed** since the question was asked (409 `stale_revision`), the card explains it and offers **Confirm anyway** using the system's current revision.
+  - **Once answered,** or closed because the age was updated another way, the card shows the outcome instead of the "withdrawn" banner. The list refreshes, and the held updates come back.
+  - The message section becomes an optional **question for the homeowner** to copy. Mark contacted is hidden, since answering the question is the action.
+- **Permit-check label** (`VerificationChip` in `components/messages/status-badges.tsx`) on updates that mention a system age, in the property's update list and on the card: "Permit-checked", "Permits not checked yet", "Permit check unavailable" or "On hold". The full wording is the tooltip. Nothing is shown for "based on the inspection", which is the usual case.
+- **Automatic-update notice** on the property page (`components/manage-properties/detail/permit-notices.tsx`): "Viano updated the Roof from permit #…: replaced Sep 30, 2026". **OK** acknowledges it (`.../acknowledge`), and **Review or undo** opens the system's replacement history, where Undo already lives. Undoing closes the notice. Notices appear only once automatic updates are switched on.
+- **API** (`lib/api.ts`):
+  - `verificationAPI`: `confirm`, `reject`, `acknowledge`, `listForProperty`;
+  - types `OutreachVerification`, `OutreachReview`, `PermitEvidence`, `VerificationOutcome` and `VerificationListItem`;
+  - `verification` on list items and cards, and `review` on cards;
+  - kind `system_update`;
+  - `getVerificationErrorCode()` and `getApiErrorDetail()`.
+
+### Changed
+- **Prepare and Copy handle the two new 409s**:
+  - `verification_pending`: the server is checking permits for this home and has started the check. The card shows "Checking permits for this home…" and retries quietly every 4 seconds, up to 8 times, then offers Try again. After a deploy, each update of the month gets this once before its first check, even with permit checks off.
+  - `awaiting_review`: the update is on hold. The card explains why and hides the message, Copy and Mark contacted, and the list refreshes. A card already known to be on hold doesn't call Prepare at all.
+- **Replacement history** (`history-modal.tsx`) shows where each reset came from ("From a permit (automatic)", "Confirmed by you (permit check)", "Entered manually"). It shows only the month (or year) when the exact day isn't known.
+- `SystemResponse` now includes `revision` and `age_source`, and `ReplacementEventResponse` includes `source`, `anchor_precision` and `permit_record_id`. All are optional, so older backends still work.
+
+### Notes
+- Held updates are hidden from the month's list by the backend, and their System Update Check stands in for them, so the counts already match what the Realtor sees.
+- Every new field is optional, so this build also works against a backend without permit checks.
+
+## [2026-11-05] — Monthly Message Queue (pairs with backend PRs #66–#71)
+
+### Added
+- **Messages area** for the monthly message queue. Realtors now get one text a month that links here, instead of up to three texts per touchpoint.
+  - **Laid out like Manage Properties.** The month's properties fill a list panel, and selecting one narrows the list and opens that property's updates beside it. On phones the property opens as a full-screen overlay, and an update opens its card on top.
+  - **Month list** (`app/messages/page.tsx`, `components/messages/property-queue-list.tsx`; `/messages?month=YYYY-MM` is the SMS link target):
+    - shows "N updates across M properties" with Overdue and New counts, a ‹ month › switcher and a link to Recently contacted;
+    - has search, an All Status / Overdue / New filter and pagination;
+    - lists each property with its homeowner's initials, address, update count, next date and a View/Hide Updates toggle;
+    - without `?month=`, the server picks the current month (Eastern) and the URL is rewritten to include it;
+    - an invalid month shows an error with a link to the current month.
+  - **Property updates panel** (`components/messages/property-updates-panel.tsx`):
+    - opened with `?property={id}`, so the phone's back button closes it;
+    - lists the property's updates for the month in date order, each with a date tile, kind, title, a two-line "why it's due", and Overdue/New badges;
+    - a transferred or someone else's property shows a friendly not-found state;
+    - `/messages/property/{id}?month=…` redirects here, so older links still work.
+  - **Recently contacted** (`app/messages/contacted/page.tsx`):
+    - uses the same list panel, with search and pagination, showing the last 50 contacted updates, newest first, across months;
+    - rows whose update has left the schedule are shown muted and can't be opened.
+  - **The card** (`components/messages/message-card.tsx`). Opened with `?item={id}`, so the phone's back button closes it and cards can be linked. It's a bottom sheet on mobile and shows "why it's due" and the homeowner message.
+    - It prepares a missing or stale draft automatically, once per open.
+    - **Copy message** copies the text returned by the server, never the text on screen, and works on iOS Safari. Copying records nothing. If the draft changed, the card shows the updated text for review and does not copy it.
+    - Anniversary updates show the card image, loaded lazily.
+    - Withdrawn updates show a banner and hide copy and contact.
+- **Mark contacted** (`components/messages/mark-contacted.tsx`). Records the date the Realtor actually reached the homeowner, using a native date picker that defaults to today and won't accept future dates. Repeating it with the same date is harmless. A different date shows "Already marked contacted on …", and a future date (possible around midnight, Eastern) is explained. The list refreshes, so the update leaves pending.
+- **Contractor recommendations on request** (`components/messages/recommendations-section.tsx`). Fetched only when the Realtor taps the button, one request per tap. The list (rating, phone, website, address) and **Copy recommendations** are kept in component state only, never in browser storage, because Google Places terms forbid storing place details.
+- **Outreach API** (`lib/api.ts`): `outreachAPI` (`getMonth`, `getPropertyMonth`, `getCard`, `prepare`, `copy`, `complete`, `getRecommendations`, `getContacted`), the `Outreach*` types, and `getOutreachErrorCode()` for branching on 409/422 codes.
+- **Helpers**:
+  - `lib/outreach-dates.ts`: date-only parsing and formatting that avoids the UTC "one day early" bug, and month arithmetic on `YYYY-MM` strings. It also has `copyFromServer()`, an iOS-safe copy of fetched text that makes one request and falls back to a press-and-hold copy when the clipboard is blocked.
+  - `lib/use-keyed-request.ts`: fetches by key, ignores late responses, and derives the loading state.
+- **Return to the page after login.** A logged-out visit to any app page (e.g. the SMS link) goes to `/login?next=…`, then back to that page. Session expiry in `apiRequest` does the same. `safeNextPath()` accepts only same-site paths, rejecting absolute URLs, `//host`, backslashes, control characters (`/\t/host`) and auth pages, so `next` can't be used as an open redirect.
+
+### Changed
+- **Sidebar**: new **Messages** item after Dashboard, highlighted on every `/messages*` page.
+- **Header**: titled "Messages" on the Messages pages, with the Add Property action on `/messages`.
+- **Dashboard**: "View Touchpoints" now opens `/messages`. The stat value is unchanged.
+- **Login** uses `router.replace`, so Back doesn't return to the login form.
+
+### Notes
+- The Upcoming Touchpoints and Recent Alerts pages and `AlertDetailModal` are unchanged. The new card doesn't use `GET /api/property/touchpoints/{id}`, which calls Google Places on every open.
+- A contact date can't be undone or corrected yet (no backend endpoint).
+- The Sign up link doesn't carry `next`, so a brand-new account still lands on the dashboard.
+
+## [2026-11-04] — Property Quota Hardening (pairs with backend `fix/quota-hardening`)
+
+### Added
+- **Upload slots** (`lib/property-quota.ts`, `lib/use-upload-quota.ts`). Unconfirmed drafts now block new uploads, so uploads are capped at `upload_slots` (`remaining − pending_drafts`), not `remaining`. Shared helpers `usedProperties()`, `uploadSlots()`, and `pendingDrafts()` fall back to `total_properties` / `remaining` / `0` when the new fields are missing, so the UI works against both the old and the new backend. `useUploadQuota()` loads the quota and works out what's blocking uploads.
+- **One limit notice for every limit case** (`components/billing/plan-limit-notice.tsx`): **Subscribe** (402, `requires_subscription: true`), **Upgrade plan** (402, active subscriber), **Update payment method** (402, `past_due`, which opens the Stripe portal), and **Review drafts** (drafts fill the slots; links to `/manage-properties?status=Draft`). The 402 cases are told apart with `subscription.status` from `GET /api/billing/status`.
+- **Delete drafts in bulk review** (`components/manage-properties/bulk-upload`). Each draft has a delete action, and "Remove Selected" now really deletes the selected drafts (`DELETE /api/property/my-properties/{id}`) after a confirmation. The quota is refetched afterwards. Previously it only cleared the selection.
+- **Draft status filter + deep link** on Manage Properties: a "Draft" option in the status dropdown, and `?status=Draft` pre-selects it.
+- **Property usage on the profile subscription card**: "X of Y used", from `active_properties`.
+
+### Changed
+- **Single PDF upload** checks the quota first. The drafts or limit banner appears and Upload is disabled when there are no slots. It now handles the new `402` / `400` before the upload is accepted (it used to always get `202`). After a `400`, the app refetches the quota instead of parsing the error text.
+- **Bulk upload** limits the file picker to `upload_slots` (extra files aren't added), shows "N of M used · K drafts", and handles `402` / `400` the same way. Files in `failed_s3_upload` explain that their draft still uses a slot and link to the drafts list.
+- **Confirm keeps the form on 402.** The backend now saves the edits before rejecting, so the review form stays filled with a note to confirm again after upgrading. Single confirm (PDF review and bulk review) shows the limit notice in place.
+- **"Confirm Selected" stops at the first 402.** Confirms already run one at a time. Unconfirmed drafts stay selected so the user can retry after upgrading. Confirm and delete buttons are disabled while a bulk confirm is running.
+- **Manual create** shows the limit notice on a `402` instead of a raw message.
+- **Dashboard "Active Properties"** shows the draft count next to plan usage.
+- `BillingError` now extends `ApiError` (status 402) and carries `requiresSubscription`. Multipart upload errors no longer show `[object Object]` when `detail` is an object.
+
+### Notes
+- `failed_s3_upload` items only include `filename` and `error`. A per-file "Retry" needs the backend to return `property_id` for each item. Until then, users fix those drafts from the drafts list.
 
 ## [2026-07-14] — Billing Lifecycle: Downgrade Guard, Cancel & Payment States
 

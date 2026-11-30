@@ -1,10 +1,12 @@
 "use client";
+import { CapabilitiesProvider } from "@/components/billing/capabilities";
+import { getCurrentUserId } from "@/lib/api";
 import { usePathname, useRouter } from "next/navigation";
 import { type ReactNode, useState, useEffect } from "react";
 import Navbar from "../navbar";
 import Sidebar from "../sidebar";
 import { PageHeader } from "../header";
-import { getStoredUserInfo, isAuthenticated } from "@/lib/api";
+import { getStoredUserInfo, isAuthenticated, loginUrlFor } from "@/lib/api";
 
 
 interface LayoutProps {
@@ -23,7 +25,8 @@ const Layout = ({ children }: LayoutProps) => {
 
     useEffect(() => {
         if (!isAuthPage && !isAuthenticated()) {
-            router.replace("/login");
+            // Come back to this exact page (e.g. the monthly SMS link) after logging in.
+            router.replace(loginUrlFor(window.location.pathname + window.location.search));
         } else {
             setIsCheckingAuth(false);
         }
@@ -52,6 +55,7 @@ const Layout = ({ children }: LayoutProps) => {
     };
 
     return (
+        <CapabilitiesProvider key={getCurrentUserId() ?? "anonymous"}>
         <div className="flex flex-col h-screen">
             <div className="flex flex-1 overflow-hidden">
                 {/* Sidebar - hidden on mobile */}
@@ -101,6 +105,21 @@ const Layout = ({ children }: LayoutProps) => {
                             backHref="/manage-properties"
                             onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)}
                         />
+                    ) : pathname === "/messages" ? (
+                        <PageHeader
+                            title="Messages"
+                            showBack={false}
+                            actionLabel="Add New Property"
+                            actionHref="/manage-properties/add-properties"
+                            onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)}
+                        />
+                    ) : pathname?.startsWith("/messages/") ? (
+                        <PageHeader
+                            title="Messages"
+                            showBack={true}
+                            onBack={() => router.back()}
+                            onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)}
+                        />
                     ) : pathname === "/manage-properties" || pathname?.startsWith("/manage-properties") ? (
                         <PageHeader
                             title="Manage Properties"
@@ -125,6 +144,7 @@ const Layout = ({ children }: LayoutProps) => {
                 </div>
             </div>
         </div>
+        </CapabilitiesProvider>
     );
 };
 

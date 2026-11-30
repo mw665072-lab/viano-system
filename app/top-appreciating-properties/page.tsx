@@ -1,4 +1,5 @@
 "use client"
+import { FeatureGate } from "@/components/billing/capabilities"
 
 import React, { useState, useEffect, useCallback } from "react"
 import { TrendingUp } from "lucide-react"
@@ -9,6 +10,10 @@ import { Skeleton } from "@/components/ui/skeleton"
 const ITEMS_PER_PAGE = 15
 
 export default function TopAppreciatingPropertiesPage() {
+  return <FeatureGate feature="property_valuation"><TopAppreciatingPropertiesPageContent /></FeatureGate>
+}
+
+function TopAppreciatingPropertiesPageContent() {
   const [properties, setProperties] = useState<PropertyOpportunityItem[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)

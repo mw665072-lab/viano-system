@@ -1,3 +1,4 @@
+import type { DraftForm, DraftPatch, DraftReview, OnboardingJob, OnboardingUpload, OnboardingConfirmation, DocumentKind, InterestTaxonomy, InterestSearch } from "./onboarding";
 // lib/api.ts - API Service Layer for VianoSystems
 // Updated to match exact backend OpenAPI schemas
 // Includes JWT refresh token handling and 401 interceptor
@@ -102,6 +103,9 @@ function extractApiErrorMessage(body: unknown): string | undefined {
         for (const key of ['message', 'prompt', 'detail', 'error']) {
             if (typeof d[key] === 'string') return d[key] as string;
         }
+        const lock = d.billing_action ? d : (d.quota as { billing_lock?: BillingLock } | undefined)?.billing_lock;
+        if (lock?.billing_action === 'manage_billing') return 'Review your billing details to restore access.';
+        if (lock?.billing_action === 'upgrade') return 'An active paid plan is needed for this feature.';
     }
 
     for (const key of ['message', 'error']) {
@@ -111,14 +115,39 @@ function extractApiErrorMessage(body: unknown): string | undefined {
     return undefined;
 }
 
+/**
+ * Turn a failed multipart upload response into a typed error. A 402 (plan limit) becomes a
+ * BillingError carrying `requires_subscription`; anything else becomes an ApiError so callers
+ * can branch on `status` (e.g. the 400 returned when unconfirmed drafts fill the upload slots).
+ */
+async function throwUploadError(response: Response, fallback: string): Promise<never> {
+    let body: unknown = null;
+    try {
+        body = await response.json();
+    } catch {
+        // Non-JSON (or empty) error body
+    }
+    const message = extractApiErrorMessage(body) ?? fallback;
+    const detail = (body && typeof body === 'object' && 'detail' in (body as Record<string, unknown>))
+        ? (body as Record<string, unknown>).detail
+        : body;
+
+    if (response.status === 402) {
+        const requiresSubscription = !!(detail && typeof detail === 'object'
+            && (detail as Partial<QuotaLimitDetail>).requires_subscription);
+        throw new BillingError(message, requiresSubscription, detail);
+    }
+    throw new ApiError(message, response.status, detail);
+}
+
 // Generic fetch wrapper with error handling
-async function apiRequest<T>(
+export async function apiRequest<T>(
     endpoint: string,
     options: RequestInit = {}
 ): Promise<T> {
     const url = `${API_BASE_URL}${endpoint}`;
 
-    const defaultHeaders: HeadersInit = buildFetchHeaders();
+    const defaultHeaders: HeadersInit = buildFetchHeaders({}, !(typeof FormData !== "undefined" && options.body instanceof FormData));
 
     const config: RequestInit = {
         ...options,
@@ -135,10 +164,10 @@ async function apiRequest<T>(
         const refreshToken = typeof window !== 'undefined' ? localStorage.getItem('refreshToken') : null;
 
         if (!refreshToken) {
-            // No refresh token, force logout
+            // No refresh token, force logout (and come back here after logging in)
             if (typeof window !== 'undefined') {
                 clearAuth();
-                window.location.href = '/login';
+                window.location.href = loginUrlForCurrentPage();
             }
             throw new Error('Authentication required');
         }
@@ -204,7 +233,7 @@ async function apiRequest<T>(
                 processQueue(err as Error, null);
                 if (typeof window !== 'undefined') {
                     clearAuth();
-                    window.location.href = '/login';
+                    window.location.href = loginUrlForCurrentPage();
                 }
                 throw new Error('Session expired. Please log in again.');
             } finally {
@@ -225,6 +254,9 @@ async function apiRequest<T>(
         const detail = (body && typeof body === 'object' && 'detail' in (body as Record<string, unknown>))
             ? (body as Record<string, unknown>).detail
             : body;
+        if (response.status === 402 && typeof window !== 'undefined' && detail && typeof detail === 'object') {
+            window.dispatchEvent(new CustomEvent('viano:billing-denied', { detail }));
+        }
         throw new ApiError(message, response.status, detail);
     }
 
@@ -441,6 +473,11 @@ export const propertyAPI = {
     /**
      * Upload a PDF and extract property data (PDF-first flow)
      * Creates a draft property with extracted data
+     *
+     * Errors (checked before the upload is accepted):
+     * - 402 → BillingError: no confirmable slots left (plan limit / past_due)
+     * - 400 → ApiError: unconfirmed drafts fill the remaining slots, OR a bad file / doc_type.
+     *   Don't parse the text — refetch the quota to tell them apart.
      */
     uploadAndExtract: async (file: File, docType: '4point' | 'home_inspection' = 'home_inspection'): Promise<UploadAndExtractResponse> => {
         const formData = new FormData();
@@ -454,16 +491,9 @@ export const propertyAPI = {
             headers: buildFetchHeaders({}, false),
         });
 
-        // Handle 402 billing error specifically
-        if (response.status === 402) {
-            const error = await response.json().catch(() => ({ detail: 'Subscription required' }));
-            throw new BillingError(error.detail || 'Subscription required to upload more properties');
-        }
-
         // Accept 202 Accepted as success (async processing)
         if (response.status !== 202 && !response.ok) {
-            const error = await response.json().catch(() => ({ detail: 'Failed to upload and extract PDF' }));
-            throw new Error(error.detail || 'Failed to upload and extract PDF');
+            await throwUploadError(response, 'Failed to upload and extract PDF');
         }
 
         return response.json();
@@ -589,15 +619,18 @@ export const propertyAPI = {
         }),
 
     /**
-     * Get bulk upload quota for the current user
-     * Returns how many more properties can be added based on subscription tier
+     * Get the upload quota for the current user. Call before opening any upload (single or
+     * bulk). Read slots via `uploadSlots()` from lib/property-quota — drafts count against
+     * uploads even though they don't count against the plan limit.
      */
     getBulkUploadQuota: () =>
         apiRequest<BulkUploadQuotaResponse>('/api/property/bulk-upload/quota'),
 
     /**
      * Bulk upload and extract multiple PDFs
-     * Creates draft properties for each successfully extracted PDF
+     * Creates draft properties for each successfully extracted PDF.
+     * Rejected up front when there are more files than upload slots: same 402 (BillingError) /
+     * 400 (ApiError) as uploadAndExtract.
      */
     bulkUploadAndExtract: async (
         items: Array<{ file: File; docType: '4point' | 'home_inspection' }>
@@ -618,8 +651,7 @@ export const propertyAPI = {
         });
 
         if (!response.ok) {
-            const error = await response.json().catch(() => ({ detail: 'Bulk upload failed' }));
-            throw new Error(error.detail || 'Bulk upload failed');
+            await throwUploadError(response, 'Bulk upload failed');
         }
 
         return response.json();
@@ -682,6 +714,135 @@ export const propertyAPI = {
      */
     getOpportunities: () =>
         apiRequest<PropertyOpportunitiesResponse>('/api/property/opportunities'),
+};
+
+// ============ OUTREACH (MONTHLY MESSAGE QUEUE) APIs ============
+// The list endpoints and getCard are pure database reads. prepare() may look up a local event
+// once per draft version. getRecommendations() is a paid Google Places call on every request.
+export const outreachAPI = {
+    /** Month summary. Omit `month` for the current month (America/New_York). */
+    getMonth: (month?: string) =>
+        apiRequest<OutreachMonthResponse>(`/api/outreach${month ? `?month=${encodeURIComponent(month)}` : ''}`),
+
+    /** One property's updates for the month, in date order. 404 if it isn't yours or was transferred. */
+    getPropertyMonth: (propertyId: string, month?: string) =>
+        apiRequest<OutreachPropertyMonthResponse>(
+            `/api/outreach/properties/${encodeURIComponent(propertyId)}${month ? `?month=${encodeURIComponent(month)}` : ''}`),
+
+    /** The card. Never paid; works in any month, before or after contact. */
+    getCard: (itemId: string) =>
+        apiRequest<OutreachCard>(`/api/outreach/items/${encodeURIComponent(itemId)}`),
+
+    /** Renders and saves the homeowner draft only if it's missing or stale. Idempotent. 409 `withdrawn`. */
+    prepare: (itemId: string) =>
+        apiRequest<OutreachCard>(`/api/outreach/items/${encodeURIComponent(itemId)}/prepare`, { method: 'POST' }),
+
+    /** The saved draft text for copying. Records nothing. 409 `withdrawn` | `draft_not_ready` | `draft_stale`. */
+    copy: (itemId: string) =>
+        apiRequest<OutreachCopyResponse>(`/api/outreach/items/${encodeURIComponent(itemId)}/copy`, { method: 'POST' }),
+
+    /**
+     * Mark contacted. `contactedOn` is "YYYY-MM-DD" (defaults to today, Eastern). Idempotent for the
+     * same date. 409 `already_contacted` | `withdrawn`; 422 `future_date`.
+     */
+    complete: (itemId: string, contactedOn?: string) =>
+        apiRequest<OutreachCompleteResponse>(`/api/outreach/items/${encodeURIComponent(itemId)}/complete`, {
+            method: 'POST',
+            body: JSON.stringify(contactedOn ? { contacted_on: contactedOn } : {}),
+        }),
+
+    /** Paid Google Places call on every request: call on an explicit tap only, never prefetch or store. */
+    getRecommendations: (itemId: string) =>
+        apiRequest<OutreachRecommendations>(`/api/outreach/items/${encodeURIComponent(itemId)}/recommendations`),
+
+    /** Recently contacted, newest first, across months. `limit` is 1–200. */
+    getContacted: (limit = 50) =>
+        apiRequest<OutreachContactedResponse>(`/api/outreach/contacted?limit=${limit}`),
+};
+
+// ============ PERMIT VERIFICATION APIs ============
+// System Update Checks (questions) and automatic-update notices. Pure database work: no paid calls.
+export type PaidFeature = 'permit_verification' | 'property_valuation' | 'sale_enrichment';
+export type VerificationTrigger = 'open_property' | 'insurance_review' | 'manual_refresh';
+export interface BillingLock {
+    feature?: PaidFeature | 'property_creation';
+    code?: string;
+    requires_upgrade?: boolean;
+    billing_action?: 'upgrade' | 'manage_billing';
+}
+export interface FeatureCapability extends BillingLock {
+    allowed: boolean;
+    reason: string | null;
+    next_boundary: string | null;
+}
+export interface VerificationRequest {
+    request_id: string | null;
+    property_id?: string;
+    state: 'pending' | 'running' | 'completed' | 'skipped' | 'failed' | 'unknown';
+    reason: string | null;
+    trigger?: VerificationTrigger;
+    triggers?: VerificationTrigger[];
+    provider_run_id?: string | null;
+    attempts?: number;
+    next_retry_at?: string | null;
+    created_at?: string | null;
+    completed_at?: string | null;
+    cache_reused?: boolean;
+    poll_url?: string;
+    last_checked_at?: string | null;
+    next_eligible_at?: string | null;
+    capability?: FeatureCapability;
+}
+export interface PropertyVerificationStatus {
+    property_id: string;
+    eligible: boolean;
+    reason: string;
+    last_checked_at: string | null;
+    next_eligible_at: string | null;
+    cache_reused: boolean;
+    latest_request: VerificationRequest | null;
+    open_review_count: number;
+    capability: FeatureCapability;
+}
+
+export const verificationAPI = {
+    refresh: (propertyId: string, reason: VerificationTrigger) =>
+        apiRequest<VerificationRequest>(`/api/property/my-properties/${encodeURIComponent(propertyId)}/verification-refresh`, {
+            method: 'POST', body: JSON.stringify({ reason }),
+        }),
+    getStatus: (propertyId: string) =>
+        apiRequest<PropertyVerificationStatus>(`/api/property/my-properties/${encodeURIComponent(propertyId)}/verification-status`),
+    getRequest: (requestId: string) =>
+        apiRequest<VerificationRequest>(`/api/property/verification-requests/${encodeURIComponent(requestId)}`),
+    /**
+     * Yes, the system was replaced on this date. Resets its age (source realtor_confirmed) and
+     * replans its alerts. Repeating returns the same outcome. 409 `review_closed` | `stale_revision`
+     * (detail.revision is the current one) | `already_applied`; 422 `system_required`
+     * (detail.candidate_system_ids) | `wrong_system` | `future_date` | `invalid_date` | `invalid_precision`.
+     */
+    confirm: (verificationId: string, data: ConfirmReplacementRequest) =>
+        apiRequest<VerificationOutcome>(`/api/property/verifications/${encodeURIComponent(verificationId)}/confirm`, {
+            method: 'POST',
+            body: JSON.stringify(data),
+        }),
+
+    /** No: the held updates are released unchanged. Repeating with the same reason is harmless. */
+    reject: (verificationId: string, reason: RejectReason, note?: string) =>
+        apiRequest<VerificationOutcome>(`/api/property/verifications/${encodeURIComponent(verificationId)}/reject`, {
+            method: 'POST',
+            body: JSON.stringify(note ? { reason, note } : { reason }),
+        }),
+
+    /** An automatic-update notice has been seen (undo stays available in the system's history). */
+    acknowledge: (verificationId: string) =>
+        apiRequest<VerificationOutcome>(`/api/property/verifications/${encodeURIComponent(verificationId)}/acknowledge`, {
+            method: 'POST',
+        }),
+
+    /** A property's questions and notices, newest first. 404 if it isn't yours. */
+    listForProperty: (propertyId: string, status?: VerificationStatus) =>
+        apiRequest<VerificationListItem[]>(
+            `/api/property/my-properties/${encodeURIComponent(propertyId)}/verifications${status ? `?status=${status}` : ''}`),
 };
 
 // ============ SYSTEMS APIs ============
@@ -1301,7 +1462,15 @@ export interface ReplacementEventResponse {
     notes: string | null;
     created_at: string;
     undone_at: string | null;
+    /** Who set this age: manual | permit_auto (from a PropertyLens permit) | realtor_confirmed (a System Update Check). */
+    source?: ReplacementSource | null;
+    /** day | month | year: how precisely the replacement date is known. */
+    anchor_precision?: 'day' | 'month' | 'year' | null;
+    /** The PropertyLens permit behind a permit_auto / realtor_confirmed reset. */
+    permit_record_id?: string | null;
 }
+
+export type ReplacementSource = 'manual' | 'permit_auto' | 'realtor_confirmed';
 
 export interface SystemResponse {
     system_id: string;
@@ -1317,6 +1486,10 @@ export interface SystemResponse {
     mfg_year: number | null;
     age_unknown: boolean;
     replacement_history: ReplacementEventResponse[];
+    /** Bumped on every age change; pass as `expected_revision` when confirming a System Update Check. */
+    revision?: number;
+    /** inspection | manual | permit_auto | realtor_confirmed */
+    age_source?: string | null;
 }
 
 export interface ResetSystemRequest {
@@ -1539,6 +1712,249 @@ export interface AnniversaryCardResponse {
     card_url: string | null;
 }
 
+// ---- Outreach (monthly message queue) ----
+
+/** check_in | system_alert | system_update | anniversary | insurance | home_value | maintenance | negotiated_win | intro | other */
+export type OutreachKind =
+    | "celebration"
+    | 'check_in' | 'system_alert' | 'system_update' | 'anniversary' | 'insurance' | 'home_value'
+    | 'maintenance' | 'negotiated_win' | 'intro' | 'other';
+
+/**
+ * The permit check of an update that states a system age (null for other updates).
+ * - upcoming / checking: not checked yet (checked at the start of its month);
+ * - ready: checked against permits, no recent replacement found;
+ * - inspection_only: no permit check applies (plan, inspection under 2 years, or checks off);
+ * - needs_verification: the permit check failed; the update is still sendable;
+ * - awaiting_review: on hold until the property's System Update Check is answered.
+ */
+export interface OutreachVerification {
+    state: 'upcoming' | 'checking' | 'ready' | 'inspection_only' | 'needs_verification' | 'awaiting_review';
+    basis: 'not_yet_verified' | 'verified' | 'inspection' | 'unverified' | 'on_hold';
+    /** Ready-to-show label, e.g. "Checked against permits: no recent replacement found". */
+    label: string;
+    verification_id: string | null;
+}
+
+/** Facts from the PropertyLens permit behind a System Update Check. Every field may be missing. */
+export interface PermitEvidence {
+    permit_number?: string | null;
+    /** The status as PropertyLens reported it, e.g. "Issued". */
+    status?: string | null;
+    /** final | open | dead_void | dead_expired | unknown */
+    status_norm?: string | null;
+    issued_on?: string | null;
+    last_status_on?: string | null;
+    work_description?: string | null;
+    evidence_source?: string | null;
+    candidate_system_ids?: string[];
+    inspections?: Array<Record<string, unknown>>;
+}
+
+/**
+ * The question a "System Update Check" card asks (kind `system_update`). Answer it with
+ * verificationAPI.confirm / reject.
+ * - B: the permit is open or issued;
+ * - D: the evidence is incomplete (no completion date, unit unknown, repair wording...);
+ * - A_shadow: a verified replacement Viano would have applied if automatic updates were on.
+ */
+export interface OutreachReview {
+    verification_id: string;
+    scenario: 'A_shadow' | 'B' | 'D' | string;
+    /** open | confirmed | rejected | superseded (closed by a reset made another way). */
+    status: VerificationStatus;
+    /** null when the permit doesn't say which unit: choose from candidate_system_ids. */
+    system_id: string | null;
+    candidate_system_ids: string[];
+    /** The completion date the permit suggests, if any. */
+    proposed_date: string | null;
+    proposed_precision: 'day' | 'month' | 'year' | null;
+    /** The system's revision when the question was asked; send as expected_revision. */
+    base_system_revision: number | null;
+    reason_codes: string[];
+    evidence: PermitEvidence | null;
+}
+
+/** Dates are "YYYY-MM-DD" (date only). Timestamps are ISO-8601 with a timezone. */
+export interface OutreachPropertyRow {
+    property_id: string;
+    address: string;
+    homeowner: string;
+    /** Includes overdue carry-over. */
+    pending_count: number;
+    overdue_count: number;
+    new_count: number;
+    next_outreach_on: string;
+}
+
+export interface OutreachMonthResponse {
+    month: string;                  // "YYYY-MM"
+    pending_update_count: number;   // includes overdue carry-over
+    overdue_update_count: number;   // carried over from earlier months (current month only)
+    new_update_count: number;       // added after this month's text was sent
+    property_count: number;
+    properties: OutreachPropertyRow[];
+}
+
+export interface OutreachListItem {
+    item_id: string;
+    outreach_on: string;
+    kind: OutreachKind;
+    title: string;
+    trigger: string | null;
+    priority: number | null;
+    homeowner: string;
+    /** Why it's due (Realtor-facing context). */
+    reason: string | null;
+    overdue: boolean;
+    new: boolean;
+    /** Set when the update states a system age. */
+    verification?: OutreachVerification | null;
+}
+
+export interface OutreachPropertyMonthResponse {
+    month: string;
+    property_id: string;
+    address: string;
+    homeowner: string;
+    pending_count: number;
+    overdue_count: number;
+    new_count: number;
+    items: OutreachListItem[];
+}
+
+export type OutreachDraftStatus = 'ready' | 'not_prepared' | 'stale';
+
+export interface OutreachContact {
+    contacted_on: string;
+    recorded_at: string;
+}
+
+export interface OutreachCard {
+    celebration?: import("./celebrations").CelebrationPlan | null;
+    item_id: string;
+    property_id: string;
+    address: string;
+    homeowner: string;
+    month: string | null;
+    outreach_on: string | null;
+    kind: OutreachKind;
+    title: string;
+    trigger: string | null;
+    priority: number | null;
+    reason: string | null;
+    /** Ended by a property transfer, replaced by a system reset, or on billing hold. */
+    withdrawn: boolean;
+    /** `text` is only present when status is 'ready'. */
+    draft: { status: OutreachDraftStatus; text: string | null; rendered_at: string | null };
+    /** Whether contractor recommendations apply (fetch them with getRecommendations). */
+    recommendations_available: boolean;
+    anniversary_year: number | null;
+    /** Set once marked contacted. */
+    contact: OutreachContact | null;
+    /** Set when the update states a system age. */
+    verification?: OutreachVerification | null;
+    /** Set on a System Update Check card (kind `system_update`). */
+    review?: OutreachReview | null;
+}
+
+export interface OutreachCopyResponse { item_id: string; text: string; draft_rendered_at: string; }
+
+export interface OutreachCompleteResponse {
+    item_id: string;
+    contact_event_id: string;
+    contacted_on: string;
+    recorded_at: string;
+    /** True when this repeated an earlier "Mark contacted" with the same date. */
+    already_recorded: boolean;
+}
+
+export interface OutreachRecommendations {
+    item_id: string;
+    available: boolean;                 // false: no relevant trade (e.g. a check-in)
+    trade: string | null;               // e.g. "HVAC contractor"
+    contractors: ContractorReferral[];  // same shape as the existing ContractorReferral
+    copy_text: string | null;           // ready-to-copy list; null when there are no results
+}
+
+export interface OutreachContactedItem {
+    /** null when a later schedule change removed the update: show it, but don't make it clickable. */
+    item_id: string | null;
+    property_id: string;
+    address: string;
+    homeowner: string;
+    title: string;
+    kind: OutreachKind;
+    outreach_on: string | null;
+    month: string | null;
+    contacted_on: string;
+    recorded_at: string;
+}
+
+export interface OutreachContactedResponse { count: number; items: OutreachContactedItem[]; }
+
+/** Codes carried in ApiError.detail.code for 409/422 responses from the outreach endpoints. */
+export type OutreachErrorCode =
+    | 'withdrawn' | 'draft_not_ready' | 'draft_stale' | 'already_contacted' | 'future_date'
+    /** On hold until the property's System Update Check is answered. */
+    | 'awaiting_review'
+    /** Its permit check is running (the server started it): retry shortly. */
+    | 'verification_pending';
+
+// ---- Permit verification (System Update Checks and automatic-update notices) ----
+
+export type VerificationStatus = 'open' | 'confirmed' | 'rejected' | 'acknowledged' | 'superseded';
+
+/** not_completed: asked again later or when the permit changes; the other two: not asked again unless the permit changes. */
+export type RejectReason = 'not_completed' | 'not_this_system' | 'wrong_property';
+
+export interface ConfirmReplacementRequest {
+    /** "YYYY-MM-DD". With precision 'month' only the month counts. Not in the future. */
+    replacement_date: string;
+    precision?: 'day' | 'month';
+    /** Required when the review doesn't name the unit (one of candidate_system_ids). */
+    system_id?: string;
+    /** The review's base_system_revision (or the system's current revision); a mismatch is 409 stale_revision. */
+    expected_revision?: number;
+    note?: string;
+}
+
+export interface VerificationOutcome {
+    verification_id: string;
+    /** review: a question; info: an automatic-update notice. */
+    kind: 'review' | 'info';
+    status: VerificationStatus;
+    resolution: 'replaced' | RejectReason | null;
+    system_id: string | null;
+    event_id: string | null;
+    replacement_date: string | null;
+    precision: 'day' | 'month' | null;
+    /** The system's new revision after a confirm. */
+    revision?: number | null;
+    resolved_by: string | null;
+    resolved_at: string | null;
+    note: string | null;
+}
+
+export interface VerificationListItem extends VerificationOutcome {
+    /** A (automatic update) | A_shadow | B | D */
+    scenario: string;
+    permit_record_id: string | null;
+    proposed_date: string | null;
+    proposed_precision: string | null;
+    base_system_revision: number | null;
+    reason_codes: string[];
+    evidence: PermitEvidence & { event_id?: string };
+    review_message_id: string | null;
+    created_at: string;
+}
+
+/** Codes in ApiError.detail.code from the /api/property/verifications endpoints. */
+export type VerificationErrorCode =
+    | 'review_closed' | 'stale_revision' | 'already_applied' | 'not_a_review' | 'not_a_notice'
+    | 'invalid_precision' | 'future_date' | 'system_required' | 'wrong_system' | 'invalid_date'
+    | 'invalid_reason';
+
 export interface PropertyOpportunityItem {
     property_id: string;
     property_name: string;
@@ -1620,8 +2036,15 @@ export interface SubscriptionResponse {
 }
 
 export interface BillingStatusResponse {
+    capabilities?: Partial<Record<PaidFeature, FeatureCapability>>;
     user_id: string;
+    /** Every property row, drafts and transferred included. Not the plan usage — see active_properties. */
     total_properties: number;
+    /**
+     * Live properties: the count the plan limit uses. Optional until the quota-hardening
+     * backend deploys; read it via `usedProperties()` (falls back to total_properties).
+     */
+    active_properties?: number;
     free_property_limit?: number;
     has_subscription: boolean;
     subscription: SubscriptionResponse | null;
@@ -1634,7 +2057,7 @@ export interface BillingStatusResponse {
 }
 
 /** Response from GET /api/billing/can-add-property. */
-export interface CanAddPropertyResponse {
+export interface CanAddPropertyResponse extends BillingLock {
     allowed: boolean;
     reason: string;
     requires_subscription: boolean;
@@ -1682,10 +2105,25 @@ export interface CMAResponse {
 
 // Bulk Upload Types
 export interface BulkUploadQuotaResponse {
+    billing_lock?: BillingLock | null;
+    /** Properties the user can still confirm (plan limit minus active). Always 0 when past_due. */
     remaining: number;
+    /** Active (confirmed, live) properties. */
     current_count: number;
     max_allowed: number;
+    /** Unconfirmed drafts. Optional until the quota-hardening backend deploys. */
+    pending_drafts?: number;
+    /** `remaining - pending_drafts`, min 0: files the user can upload now. Read via `uploadSlots()`. */
+    upload_slots?: number;
+    /** `upload_slots > 0` on the new backend (`remaining > 0` on the old one). */
     can_bulk_upload: boolean;
+}
+
+/** `detail` of a 402 from upload, bulk upload, confirm, or create. */
+export interface QuotaLimitDetail extends BillingLock {
+    quota?: { billing_lock?: BillingLock | null };
+    message: string;
+    requires_subscription: boolean;
 }
 
 export interface BulkUploadItem {
@@ -1715,6 +2153,7 @@ export interface BulkUploadFailedItem {
 
 export interface BulkUploadResponse {
     success: boolean;
+    /** Upload slots left after this upload (matches the quota endpoint's upload_slots). */
     quota_remaining: number;
     successful: BulkUploadItem[];
     failed_extraction: BulkUploadFailedItem[];
@@ -1722,11 +2161,17 @@ export interface BulkUploadResponse {
     failed_s3_upload?: BulkUploadFailedItem[];
 }
 
-/** Custom error class for billing/subscription errors (402) */
-export class BillingError extends Error {
-    constructor(message: string) {
-        super(message);
+/**
+ * Plan-limit error (402) from the multipart upload endpoints. `requiresSubscription` is true
+ * for a free user at the free limit; false covers both a subscriber at their plan limit and a
+ * past_due subscription (check billing status to tell those apart).
+ */
+export class BillingError extends ApiError {
+    requiresSubscription: boolean;
+    constructor(message: string, requiresSubscription = false, detail: unknown = null) {
+        super(message, 402, detail);
         this.name = 'BillingError';
+        this.requiresSubscription = requiresSubscription;
     }
 }
 
@@ -1832,6 +2277,59 @@ export function getFriendlyErrorMessage(
     if (looksTechnical(raw)) return fallback;
 
     return raw;
+}
+
+/** The `code` from an outreach 409/422 error, if any. Branch on this, never on the message text. */
+export function getOutreachErrorCode(err: unknown): OutreachErrorCode | undefined {
+    return getApiErrorDetail(err)?.code as OutreachErrorCode | undefined;
+}
+
+/** The `code` from a System Update Check 409/422 error, if any. */
+export function getVerificationErrorCode(err: unknown): VerificationErrorCode | undefined {
+    return getApiErrorDetail(err)?.code as VerificationErrorCode | undefined;
+}
+
+/** A structured error body (`{ code, message, ... }`) from an ApiError, if it has one. */
+export function getApiErrorDetail(err: unknown): (Record<string, unknown> & { code?: string; message?: string }) | undefined {
+    if (err instanceof ApiError && err.detail && typeof err.detail === 'object' && !Array.isArray(err.detail)) {
+        const detail = err.detail as Record<string, unknown>;
+        if (typeof detail.code === 'string') return detail as Record<string, unknown> & { code: string };
+    }
+    return undefined;
+}
+
+/**
+ * A same-site relative path that's safe to redirect to after login, or null.
+ * Rejects absolute and protocol-relative URLs (`//evil.com`, `/\evil.com`), control
+ * characters (browsers strip tabs/newlines, so `/\t/evil.com` would become `//evil.com`),
+ * and the auth pages themselves. Prevents open redirects through `?next=`.
+ */
+export function safeNextPath(raw: string | null | undefined): string | null {
+    if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw.includes('://') || raw.includes('\\')) return null;
+    for (let i = 0; i < raw.length; i++) {
+        const c = raw.charCodeAt(i);
+        if (c < 0x20 || c === 0x7f) return null;
+    }
+    if (raw.startsWith('/login') || raw.startsWith('/signup')) return null;
+    // Belt and braces: it must resolve to the same origin.
+    try {
+        const base = 'https://same-origin.invalid';
+        if (new URL(raw, base).origin !== base) return null;
+    } catch {
+        return null;
+    }
+    return raw;
+}
+
+/** `/login`, carrying `path` as `?next=` when it's safe to return to. */
+export function loginUrlFor(path: string): string {
+    const next = safeNextPath(path);
+    return next ? `/login?next=${encodeURIComponent(next)}` : '/login';
+}
+
+/** The current page as a `/login?next=…` URL (browser only). */
+function loginUrlForCurrentPage(): string {
+    return loginUrlFor(window.location.pathname + window.location.search);
 }
 
 /**
@@ -1948,3 +2446,29 @@ export function getStoredUserInfo(): { userId: string | null; email: string | nu
         name: localStorage.getItem('userName'),
     };
 }
+
+
+// Structured Add Property flow. Mutations always carry the last reviewed revision.
+export const onboardingAPI = {
+    create: (fields: Partial<DraftForm> = {}) => apiRequest<DraftReview>('/api/property/drafts', { method: 'POST', body: JSON.stringify(fields) }),
+    review: (id: string) => apiRequest<DraftReview>(`/api/property/my-properties/${encodeURIComponent(id)}/review`),
+    enable: (id: string) => apiRequest<DraftReview>(`/api/property/my-properties/${encodeURIComponent(id)}/onboarding`, { method: 'POST' }),
+    save: (id: string, patch: DraftPatch) => apiRequest<DraftReview>(`/api/property/my-properties/${encodeURIComponent(id)}/draft`, { method: 'PATCH', body: JSON.stringify(patch) }),
+    confirm: (id: string, patch: DraftPatch & { confirm_conflict?: boolean }) => apiRequest<OnboardingConfirmation>(`/api/property/my-properties/${encodeURIComponent(id)}/confirm`, { method: 'POST', body: JSON.stringify(patch) }),
+    upload: (file: File, kind: DocumentKind, id?: string) => {
+        const body = new FormData();
+        body.append('file', file);
+        const query = new URLSearchParams({ doc_type: kind });
+        if (id) query.set('property_id', id);
+        return apiRequest<OnboardingUpload>(`/api/property/upload-and-extract?${query}`, { method: 'POST', body });
+    },
+    getJob: (id: string, signal?: AbortSignal) => apiRequest<OnboardingJob>(`/api/property/extraction-jobs/${encodeURIComponent(id)}`, { signal }),
+    retryJob: (id: string) => apiRequest<OnboardingJob>(`/api/property/extraction-jobs/${encodeURIComponent(id)}/retry`, { method: 'POST' }),
+    taxonomy: () => apiRequest<InterestTaxonomy>('/api/interests/taxonomy'),
+    searchInterests: (q: string, category: string, offset = 0, signal?: AbortSignal) => {
+        const query = new URLSearchParams({ q, offset: String(offset), limit: '25' });
+        if (category) query.set('category_id', category);
+        return apiRequest<InterestSearch>(`/api/interests/search?${query}`, { signal });
+    },
+    updateInterests: (id: string, revision: number, interests: DraftForm['interests']) => apiRequest<DraftReview>(`/api/property/my-properties/${encodeURIComponent(id)}/interests`, { method: 'PUT', body: JSON.stringify({ expected_revision: revision, interests }) }),
+};

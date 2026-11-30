@@ -1,10 +1,12 @@
 "use client"
+import { useCapabilities } from "@/components/billing/capabilities"
 
 import React, { useState, useEffect, useCallback } from "react"
 import { Home, CalendarDays, ArrowRight } from "lucide-react"
 import { Skeleton } from "@/components/ui/skeleton"
 import Link from "next/link"
 import { propertyAPI } from "@/lib/api"
+import { pendingDrafts } from "@/lib/property-quota"
 
 interface StatConfig {
   id: string
@@ -35,7 +37,7 @@ const STATS_CONFIG: StatConfig[] = [
     iconColor: "text-[#3C4653] dark:text-gray-300",
     barColor: "bg-emerald-500",
     valueColor: "text-[#1E1E1E] dark:text-white",
-    link: { label: "View Touchpoints", href: "/upcoming-touchpoints" },
+    link: { label: "View Touchpoints", href: "/messages" },
     linkColor: "text-[#1E1E1E] dark:text-gray-200",
   },
   {
@@ -61,8 +63,12 @@ const ICONS: Record<string, React.ReactNode> = {
 }
 
 export default function DashboardStatsCard() {
+  const { capabilities } = useCapabilities()
+  const canValue = capabilities.property_valuation?.allowed === true
   const [activeCount, setActiveCount] = useState<number>(0)
   const [maxAllowed, setMaxAllowed] = useState<number>(0)
+  // Unconfirmed drafts: shown next to plan usage, never counted in it.
+  const [draftCount, setDraftCount] = useState<number>(0)
   const [upcomingTouchpoints, setUpcomingTouchpoints] = useState<number>(0)
   const [opportunitiesCount, setOpportunitiesCount] = useState<number>(0)
   const [isLoading, setIsLoading] = useState(true)
@@ -72,19 +78,20 @@ export default function DashboardStatsCard() {
       const [quotaResult, touchpointsResult, opportunitiesResult] = await Promise.all([
         propertyAPI.getBulkUploadQuota(),
         propertyAPI.getUpcomingTouchpoints(180),
-        propertyAPI.getOpportunities(),
+        canValue ? propertyAPI.getOpportunities().catch(() => null) : Promise.resolve(null),
       ])
 
       setActiveCount(quotaResult.current_count)
       setMaxAllowed(quotaResult.max_allowed)
+      setDraftCount(pendingDrafts(quotaResult))
       setUpcomingTouchpoints(touchpointsResult.count)
-      setOpportunitiesCount(opportunitiesResult.total_opportunities)
+      setOpportunitiesCount(opportunitiesResult?.total_opportunities ?? 0)
     } catch (err) {
       console.error("Stats fetch error:", err)
     } finally {
       setIsLoading(false)
     }
-  }, [])
+  }, [canValue])
 
   useEffect(() => {
     fetchData()
@@ -97,7 +104,7 @@ export default function DashboardStatsCard() {
       case "upcoming-touchpoints":
         return upcomingTouchpoints
       case "property-opportunities":
-        return opportunitiesCount
+        return canValue ? opportunitiesCount : 0
       default:
         return 0
     }
@@ -115,11 +122,13 @@ export default function DashboardStatsCard() {
   const getStatSubtitle = (id: string): string => {
     switch (id) {
       case "active-properties":
-        return `of ${maxAllowed} Used`
+        return draftCount > 0
+          ? `of ${maxAllowed} Used · ${draftCount} ${draftCount === 1 ? "Draft" : "Drafts"}`
+          : `of ${maxAllowed} Used`
       case "upcoming-touchpoints":
         return "Next 180 Days"
       case "property-opportunities":
-        return "PROPERTIES"
+        return canValue ? "PROPERTIES" : "Paid feature"
       default:
         return ""
     }
@@ -169,7 +178,7 @@ export default function DashboardStatsCard() {
                       className={`text-3xl md:text-4xl font-bold leading-tight ${stat.valueColor}`}
                       style={{ fontFamily: "Manrope, sans-serif" }}
                     >
-                      {value}
+                      {stat.id === "property-opportunities" && !canValue ? "—" : value}
                     </span>
                     <span
                       className="text-sm text-gray-500 dark:text-gray-400 font-medium leading-tight"

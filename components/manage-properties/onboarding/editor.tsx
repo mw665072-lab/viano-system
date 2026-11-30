@@ -1,0 +1,254 @@
+"use client"
+
+import { useCallback, useEffect, useRef, useState } from 'react'
+import Link from 'next/link'
+import { useRouter } from 'next/navigation'
+import { ApiError, documentAPI, getFriendlyErrorMessage, onboardingAPI } from '@/lib/api'
+import { resolvePlanLimitAction, type LimitAction } from '@/lib/property-quota'
+import { buildDraftPatch, formFromReview, hasDraftEdits, inputFields, jobIsActive, label, rebaseDraft, validateDraft, validatePdf, type DraftForm, type DraftReview, type DocumentKind } from '@/lib/onboarding'
+import { PlanLimitNotice } from '@/components/billing/plan-limit-notice'
+import { IdentityFields, ImprovementFields, SystemFields, Section, Field, actionClass, selectClass } from './fields'
+import { InterestFields } from './interests'
+import { JobStatus } from './jobs'
+
+function errorText(error: unknown): string {
+    if (error instanceof ApiError && Array.isArray(error.detail)) return error.detail.map(row => {
+        if (row && typeof row === 'object') return [row.field, row.message ?? row.msg].filter(Boolean).join(': ')
+        return String(row)
+    }).join('\n')
+    return getFriendlyErrorMessage(error, 'We could not save this change. Your edits are still on this page.')
+}
+function detailOf(error: unknown): Record<string, unknown> {
+    return error instanceof ApiError && error.detail && typeof error.detail === 'object' && !Array.isArray(error.detail) ? error.detail as Record<string, unknown> : {}
+}
+function describe(value: unknown): string {
+    if (value == null || value === '') return 'Not specified'
+    if (Array.isArray(value)) return value.length ? value.map(describe).join('\n\n') : 'None'
+    if (typeof value === 'object') return Object.entries(value).filter(([key, val]) => val != null && val !== '' && !key.endsWith('_id') && !['system_key', 'metadata', 'source', 'catalog_version', 'private', 'review_status', 'matchable'].includes(key)).map(([key, val]) => `${label(key)}: ${describe(val)}`).join('; ')
+    return String(value)
+}
+
+export function OnboardingEditor({ propertyId }: { propertyId: string }) {
+    const [result, setResult] = useState<{ review?: DraftReview; error?: unknown } | null>(null)
+    const [version, setVersion] = useState(0)
+    const [enabling, setEnabling] = useState(false)
+    const alive = useRef(true)
+    useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
+    useEffect(() => {
+        let live = true
+        onboardingAPI.review(propertyId).then(review => { if (live) setResult({ review }) })
+            .catch(error => { if (live) setResult({ error }) })
+        return () => { live = false }
+    }, [propertyId, version])
+    const legacy = result?.error instanceof ApiError && result.error.status === 409 && String(result.error.detail).includes('Enable the new flow')
+    const enable = async () => {
+        if (enabling) return
+        setEnabling(true)
+        try { const review = await onboardingAPI.enable(propertyId); if (alive.current) setResult({ review }) }
+        catch (error) { if (alive.current) setResult({ error }) }
+        finally { if (alive.current) setEnabling(false) }
+    }
+    if (result?.review) return <DraftEditor key={propertyId} initial={result.review} />
+    return <div className="max-w-4xl mx-auto p-6 space-y-4"><Link href="/manage-properties?status=Draft" className="text-sm underline">Back to saved drafts</Link><Section title={legacy ? 'Continue reviewing this draft' : 'Property review'}>
+        {!result && <p role="status">Loading your saved draft…</p>}
+        {legacy ? <><p className="text-sm text-gray-500">This draft was created with the previous form. Continue to review its saved facts and previous notes in the updated form. No missing installation dates will be inferred.</p><button type="button" className={actionClass} disabled={enabling} onClick={() => void enable()}>{enabling ? 'Opening review…' : 'Continue with updated review'}</button></> : result?.error ? <><p role="alert" className="text-sm text-red-600">{errorText(result.error)}</p><button type="button" className={actionClass} onClick={() => setVersion(v => v + 1)}>Retry loading draft</button></> : null}
+    </Section></div>
+}
+
+function DraftEditor({ initial }: { initial: DraftReview }) {
+    const router = useRouter()
+    const [review, setReview] = useState(initial), [baseline, setBaseline] = useState(initial)
+    const [form, setForm] = useState(() => formFromReview(initial))
+    const session = useRef({ form: formFromReview(initial), baseline: initial })
+    const [busy, setBusy] = useState(false), busyRef = useRef(false)
+    const [error, setError] = useState<string | null>(null), [notice, setNotice] = useState<string | null>(null)
+    const [conflict, setConflict] = useState<DraftReview | null>(null)
+    const [needsReload, setNeedsReload] = useState(false)
+    const [takeover, setTakeover] = useState<{ message: string; allowed: boolean } | null>(null)
+    const [limit, setLimit] = useState<LimitAction | null>(null)
+    const [files, setFiles] = useState<File[]>([]), [kind, setKind] = useState<DocumentKind>('home_inspection')
+    const [deleteId, setDeleteId] = useState<string | null>(null)
+    const [uploadKey, setUploadKey] = useState(0)
+    const alive = useRef(true), readEpoch = useRef(0), refreshAfter = useRef(false)
+    const dirty = hasDraftEdits(form, baseline)
+    const propertyId = initial.property_id
+    useEffect(() => { alive.current = true; return () => { alive.current = false; readEpoch.current += 1 } }, [])
+
+    const adopt = useCallback((next: DraftReview, values = formFromReview(next)) => {
+        if (!alive.current) return
+        session.current = { form: values, baseline: next }
+        setReview(next); setBaseline(next); setForm(values); setConflict(null); setNeedsReload(false)
+    }, [])
+    const change = (patch: Partial<DraftForm>) => {
+        const next = { ...session.current.form, ...patch }
+        session.current = { ...session.current, form: next }
+        setForm(next); setNotice(null)
+    }
+    const refresh = useCallback(async () => {
+        if (busyRef.current) { refreshAfter.current = true; return }
+        const epoch = ++readEpoch.current
+        try {
+            const next = await onboardingAPI.review(propertyId)
+            if (!alive.current || epoch !== readEpoch.current) return
+            const current = session.current
+            if (hasDraftEdits(current.form, current.baseline)) {
+                setReview(next)
+                setNeedsReload(false)
+                if (next.revision !== current.baseline.revision) { setConflict(next); setNeedsReload(false) }
+            } else adopt(next)
+        } catch (err) { if (alive.current && epoch === readEpoch.current) setError(errorText(err)) }
+    }, [propertyId, adopt])
+
+    useEffect(() => {
+        if (!dirty) return
+        const unload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }
+        const navigation = (event: MouseEvent) => {
+            const link = (event.target as HTMLElement).closest?.('a[href]') as HTMLAnchorElement | null
+            if (link && link.href !== window.location.href && !window.confirm('You have unsaved changes. Leave without saving?')) { event.preventDefault(); event.stopPropagation() }
+        }
+        window.addEventListener('beforeunload', unload)
+        document.addEventListener('click', navigation, true)
+        return () => { window.removeEventListener('beforeunload', unload); document.removeEventListener('click', navigation, true) }
+    }, [dirty])
+
+    const begin = () => {
+        if (busyRef.current) return false
+        busyRef.current = true; readEpoch.current += 1
+        setBusy(true); setError(null); setNotice(null)
+        return true
+    }
+    const end = () => {
+        busyRef.current = false
+        if (!alive.current) return
+        setBusy(false)
+        if (refreshAfter.current) { refreshAfter.current = false; void refresh() }
+    }
+    const failed = async (err: unknown) => {
+        if (!alive.current) return
+        setError(errorText(err))
+        const detail = detailOf(err)
+        if (err instanceof ApiError && err.status === 409 && detail.code === 'stale_revision') {
+            setNeedsReload(true)
+            try {
+                const next = await onboardingAPI.review(propertyId)
+                if (alive.current) { setReview(next); setConflict(next); setNeedsReload(false) }
+            } catch { /* Keep writes blocked until the current revision can be loaded. */ }
+        } else if (err instanceof ApiError && (err.status === 402 || detail.conflict === true)) {
+            // Confirmation commits reviewed edits before returning quota/ownership conflicts.
+            if (typeof detail.revision === 'number') {
+                setNeedsReload(true)
+                try { const next = await onboardingAPI.review(propertyId); adopt(next) } catch { /* Keep the local edits visible. */ }
+            }
+            if (detail.conflict === true) setTakeover({ message: typeof detail.message === 'string' ? detail.message : 'This address is managed by another agent.', allowed: detail.can_override === true })
+            if (err.status === 402) { const action = await resolvePlanLimitAction(); if (alive.current) setLimit(action) }
+        }
+    }
+    const persist = async () => {
+        const current = session.current
+        const problems = validateDraft(current.form)
+        if (problems.length) throw new Error(problems.join('\n'))
+        if (!hasDraftEdits(current.form, current.baseline)) return current.baseline
+        const next = current.baseline.is_draft
+            ? await onboardingAPI.save(propertyId, buildDraftPatch(current.form, current.baseline))
+            : await onboardingAPI.updateInterests(propertyId, current.baseline.revision, inputFields(current.form).interests)
+        adopt(next)
+        return next
+    }
+    const save = async (exit = false) => {
+        if (conflict || needsReload || !begin()) return
+        try { await persist(); if (alive.current) { setNotice('Changes saved.'); if (exit) router.push('/manage-properties') } }
+        catch (err) { await failed(err) }
+        finally { end() }
+    }
+    const confirm = async (override = false) => {
+        if (conflict || needsReload || !begin()) return
+        try {
+            const current = session.current, problems = validateDraft(current.form, true)
+            if (problems.length) throw new Error(problems.join('\n'))
+            const result = await onboardingAPI.confirm(propertyId, { ...buildDraftPatch(current.form, current.baseline), ...(override ? { confirm_conflict: true } : {}) })
+            if (!alive.current) return
+            setTakeover(null); setLimit(null)
+            setNotice(result.warning ?? 'Property confirmed. Reminder processing continues in the background.')
+            // Mark confirmed immediately so a failed follow-up read cannot offer another create.
+            const { reviewed_systems, improvements, credits, interests, ...identity } = inputFields(current.form)
+            adopt({ ...current.baseline, identity, reviewed_systems, improvements, credits, interests, is_draft: false, revision: result.revision ?? current.baseline.revision, process_id: result.process_id })
+            const next = await onboardingAPI.review(propertyId)
+            adopt(next)
+        } catch (err) { await failed(err) }
+        finally { end() }
+    }
+    const upload = async () => {
+        if (conflict || needsReload || !files.length || !begin()) return
+        try {
+            if (review.documents.length + files.length > 12) throw new Error('A property can have at most 12 supporting documents.')
+            for (const file of files) { const problem = validatePdf(file); if (problem) throw new Error(problem) }
+            await persist()
+            for (const file of files) {
+                if (!alive.current) break
+                await onboardingAPI.upload(file, kind, propertyId)
+            }
+            if (!alive.current) return
+            setFiles([]); setUploadKey(v => v + 1)
+            adopt(await onboardingAPI.review(propertyId))
+            setNotice('Documents saved. Review the extracted suggestions when ready.')
+        } catch (err) { await failed(err); refreshAfter.current = true }
+        finally { end() }
+    }
+    const retry = async (jobId: string) => {
+        if (conflict || needsReload || !begin()) return
+        try {
+            await persist()
+            const next = await onboardingAPI.retryJob(jobId)
+            if (alive.current) setReview(previous => ({ ...previous, jobs: [...previous.jobs.map(job => job.job_id === jobId ? { ...job, status: 'retried' as const, retryable: false } : job), next] }))
+            if (alive.current) setNotice('Retry started. Progress is tracked below.')
+            refreshAfter.current = true
+        } catch (err) { await failed(err) }
+        finally { end() }
+    }
+    const removeDocument = async () => {
+        if (!deleteId || conflict || needsReload || !begin()) return
+        try { await persist(); await documentAPI.delete(propertyId, deleteId); adopt(await onboardingAPI.review(propertyId)); if (alive.current) setDeleteId(null) }
+        catch (err) { await failed(err) }
+        finally { end() }
+    }
+    const activeExtractions = review.jobs.some(job => job.kind === 'extraction' && jobIsActive(job))
+    const changedFields = Object.keys(buildDraftPatch(form, baseline)).filter(key => key !== 'expected_revision') as (keyof DraftForm)[]
+    return <div className="max-w-5xl mx-auto p-4 sm:p-6 space-y-5 pb-44 sm:pb-28">
+        <div className="flex flex-wrap items-start justify-between gap-3"><div><Link href="/manage-properties?status=Draft" className="text-sm text-gray-500 underline">Back to properties</Link><h1 className="text-2xl font-bold mt-2">{review.is_draft ? 'Review property' : 'Property confirmed'}</h1><p className="text-sm text-gray-500 mt-1">{form.address || 'New property'} · {dirty ? 'Unsaved changes' : 'All changes saved'}</p></div><button type="button" className={actionClass} disabled={busy} onClick={() => void refresh()}>Check saved state</button></div>
+        {notice && <p role="status" className="rounded-xl bg-green-50 dark:bg-green-500/10 p-4 text-sm text-green-800 dark:text-green-200">{notice}</p>}
+        {error && <p role="alert" className="rounded-xl bg-red-50 dark:bg-red-500/10 p-4 text-sm text-red-700 dark:text-red-300 whitespace-pre-wrap">{error}</p>}
+        {needsReload && <p role="alert" className="text-sm text-amber-700">The saved revision needs to be reloaded before another change. Your edits are kept here. <button type="button" className="underline" disabled={busy} onClick={() => void refresh()}>Load saved revision</button></p>}
+        {conflict && <Section title="This draft changed while you were editing" description="Compare your unsaved sections with the latest saved values before continuing.">
+            {changedFields.map(key => <details key={key} className="text-sm rounded-lg bg-gray-50 dark:bg-white/5 p-3"><summary className="cursor-pointer font-medium">{label(key)}</summary><div className="grid sm:grid-cols-2 gap-3 mt-3"><div><h3 className="font-semibold">Your edits</h3><p className="whitespace-pre-wrap break-words max-h-48 overflow-auto">{describe(form[key])}</p></div><div><h3 className="font-semibold">Latest saved</h3><p className="whitespace-pre-wrap break-words max-h-48 overflow-auto">{describe(formFromReview(conflict)[key])}</p></div></div></details>)}
+            <div className="flex flex-wrap gap-3"><button type="button" className={actionClass} disabled={busy} onClick={() => { adopt(conflict); setError(null) }}>Use latest saved values</button>{conflict.is_draft && <button type="button" className={actionClass} disabled={busy} onClick={() => { adopt(conflict, rebaseDraft(form, baseline, conflict)); setError(null); setNotice('Your changed sections are kept. Review and save to replace those sections in the latest draft.') }}>Keep my changed sections</button>}</div>
+        </Section>}
+        {limit && <PlanLimitNotice action={limit} message="Your current plan does not allow confirmation of this property." note="Your reviewed edits are saved. You can return after resolving the plan limit." onPlanChanged={() => { setLimit(null); void refresh() }} />}
+        {takeover && <Section title="This property has an existing agent plan"><p className="text-sm">{takeover.message}</p><p className="text-sm text-gray-500">Confirming a newer inspection transfers the property and ends the previous agent’s active plan. Previously scheduled texts may still send.</p><div className="flex flex-wrap gap-3">{takeover.allowed && <button type="button" className={actionClass} disabled={busy || !!conflict || needsReload} onClick={() => void confirm(true)}>Confirm newer inspection & transfer</button>}<button type="button" className={actionClass} onClick={() => setTakeover(null)}>Keep reviewing</button></div></Section>}
+        {review.jobs.length > 0 && <Section title={review.is_draft ? 'Document processing' : 'Reminder processing'} description="Work continues even if you leave this page. Failed extraction can be retried, or you can enter the facts manually.">{review.jobs.filter(job => job.status !== 'retried').map(job => <JobStatus key={job.job_id} job={job} onSettled={() => void refresh()} onRetry={id => void retry(id)} disabled={busy || !!conflict || needsReload} />)}</Section>}
+        <fieldset disabled={busy} className="space-y-5">
+            <fieldset disabled={!review.is_draft} className="space-y-5">
+                <IdentityFields form={form} review={review} change={change} />
+                <Section title="Supporting reports" description="Attach reports before confirming so you can review their suggestions. Each PDF may be up to 25 MB and 300 pages; 12 documents per property.">
+                    {review.documents.map(doc => {
+                        const referenced = form.reviewed_systems.some(s => s.source_document_id === doc.document_id) || form.improvements.some(i => i.source_document_id === doc.document_id)
+                        const processing = review.jobs.some(job => job.document_id === doc.document_id && jobIsActive(job))
+                        return <div key={doc.document_id} className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 dark:border-white/10 pb-3 text-sm"><div className="min-w-0"><p className="break-all font-medium">{doc.filename}</p><p className="text-xs text-gray-500">{label(doc.doc_type)} · {referenced ? 'Linked to reviewed facts' : 'Uploaded'}</p></div><button type="button" className={`${actionClass} text-red-600`} disabled={referenced || processing} title={referenced ? 'Remove this document from reviewed facts before deleting it.' : undefined} onClick={() => setDeleteId(doc.document_id)}>Remove document</button></div>
+                    })}
+                    {deleteId && <div role="alert" className="rounded-lg bg-amber-50 dark:bg-amber-500/10 p-3 space-y-2 text-sm"><p>Remove {review.documents.find(doc => doc.document_id === deleteId)?.filename} from this property?</p><div className="flex gap-3"><button type="button" className={actionClass} onClick={() => void removeDocument()}>Confirm removal</button><button type="button" className={actionClass} onClick={() => setDeleteId(null)}>Cancel</button></div></div>}
+                    <div className="grid sm:grid-cols-2 gap-3"><Field title="Supporting report type"><select className={selectClass} value={kind} onChange={e => setKind(e.target.value as DocumentKind)}><option value="home_inspection">Home inspection</option><option value="4point">4-point inspection</option></select></Field><Field title="Attach PDFs to this property"><input key={uploadKey} type="file" accept=".pdf,application/pdf" multiple className="w-full text-sm" onChange={e => setFiles(Array.from(e.target.files ?? []))} /></Field></div>
+                    <button type="button" className={actionClass} disabled={!files.length || !!conflict || needsReload} onClick={() => void upload()}>Save changes & upload reports</button>
+                </Section>
+                <SystemFields form={form} review={review} change={change} />
+                <ImprovementFields form={form} review={review} change={change} />
+            </fieldset>
+            <InterestFields values={form.interests} onChange={values => change({ interests: values })} />
+        </fieldset>
+        {review.system_preview.length > 0 && <Section title="Saved system preview" description="This reflects saved facts. Save your latest edits to update the preview."><div className="space-y-2">{review.system_preview.map(system => <p key={system.system_key} className="text-sm">{label(system.system_type)} {system.name} · {system.current_age == null ? 'Age unknown' : `Approximately ${Math.round(system.current_age * 10) / 10} years old`}{system.age_anchor_precision === 'year' ? ' · Based on installation year' : ''}</p>)}</div></Section>}
+        <div className="sticky bottom-0 z-20 rounded-2xl border border-gray-200 dark:border-white/10 bg-white/95 dark:bg-[#1a1a1a]/95 backdrop-blur p-4 shadow-lg flex flex-wrap items-center gap-3">
+            <span role="status" className="mr-auto text-sm text-gray-500">{busy ? 'Saving…' : dirty ? 'You have unsaved changes' : review.is_draft ? 'Draft saved' : 'Property confirmed'}</span>
+            <button type="button" className={actionClass} disabled={busy || !!conflict || needsReload} onClick={() => void save()}>{review.is_draft ? 'Save draft' : 'Save interests'}</button>
+            <button type="button" className={actionClass} disabled={busy || !!conflict || needsReload} onClick={() => void save(true)}>Save & exit</button>
+            {review.is_draft ? <button type="button" className={`${actionClass} bg-[#E8730A] text-white hover:bg-[#d1670a]`} disabled={busy || !!conflict || needsReload || activeExtractions || !!takeover} onClick={() => void confirm()}>{activeExtractions ? 'Waiting for extraction…' : 'Confirm property'}</button> : <Link href="/manage-properties" className={actionClass}>View properties</Link>}
+        </div>
+    </div>
+}
