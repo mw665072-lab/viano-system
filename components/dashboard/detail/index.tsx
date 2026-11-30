@@ -1,4 +1,6 @@
 "use client"
+import { VerificationPanel } from "@/components/manage-properties/verification-panel"
+import { useCapabilities } from "@/components/billing/capabilities"
 
 import { useState, useEffect } from "react"
 import Image from "next/image"
@@ -38,7 +40,11 @@ interface DocumentItem {
 
 export function PropertyDetail({ property }: PropertyDetailProps) {
     const [messageCount, setMessageCount] = useState<number>(0)
-    const [messages, setMessages] = useState<MessageResponse[]>([])
+    const { revision: accessRevision, loading: accessLoading, error: accessError } = useCapabilities()
+    const [verificationVersion, setVerificationVersion] = useState(0)
+    const [storedMessages, setMessages] = useState<MessageResponse[]>([])
+    const [messageRevision, setMessageRevision] = useState(-1)
+    const messages = !accessLoading && !accessError && messageRevision === accessRevision ? storedMessages : []
     const [isLoadingMessages, setIsLoadingMessages] = useState(false)
     const [documents, setDocuments] = useState<DocumentItem[]>([])
     const [isLoadingDocuments, setIsLoadingDocuments] = useState(false)
@@ -61,6 +67,7 @@ export function PropertyDetail({ property }: PropertyDetailProps) {
 
     // Fetch messages when property or processId changes
     useEffect(() => {
+        let live = true
         const fetchMessages = async () => {
             if (!property?.processId) {
                 setMessageCount(0)
@@ -70,19 +77,23 @@ export function PropertyDetail({ property }: PropertyDetailProps) {
             setIsLoadingMessages(true)
             try {
                 const fetchedMessages = await processAPI.getMessages(property.processId)
+                if (!live) return
                 setMessages(fetchedMessages)
+                setMessageRevision(accessRevision)
                 setMessageCount(fetchedMessages.length)
             } catch (err) {
+                if (!live) return
                 console.error('Error fetching messages:', err)
                 setMessages([])
                 setMessageCount(0)
             } finally {
-                setIsLoadingMessages(false)
+                if (live) setIsLoadingMessages(false)
             }
         }
 
         fetchMessages()
-    }, [property?.processId])
+        return () => { live = false }
+    }, [property?.processId, verificationVersion, accessRevision])
 
     // Fetch documents when property changes
     useEffect(() => {
@@ -165,6 +176,7 @@ export function PropertyDetail({ property }: PropertyDetailProps) {
             </div>
 
             <div className="flex-1 overflow-y-auto">
+                {property.status === 'Completed' && <VerificationPanel propertyId={property.id} onResolved={() => setVerificationVersion(value => value + 1)} />}
                 {/* 2. Media Section */}
                 <div className="relative w-full h-[220px] md:h-[280px] bg-gradient-to-br from-sky-100 via-blue-50 to-emerald-50 overflow-hidden rounded-t-[32px] lg:rounded-none">
                     <div className="absolute inset-0 opacity-30" style={{ backgroundImage: 'radial-gradient(circle at 20% 50%, rgba(59, 130, 246, 0.15) 0%, transparent 50%), radial-gradient(circle at 80% 50%, rgba(16, 185, 129, 0.15) 0%, transparent 50%)' }} />

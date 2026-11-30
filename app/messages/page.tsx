@@ -1,5 +1,6 @@
 "use client"
 
+import Link from "next/link"
 import React, { Suspense, useCallback, useEffect, useMemo } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import {
@@ -79,7 +80,7 @@ function MessagesQueue() {
       data={propertyReq.data}
       isLoading={propertyReq.isLoading || (!!propertyId && !month)}
       error={propertyReq.error}
-      onRetry={propertyReq.retry}
+      onRetry={() => { propertyReq.retry(); refreshMonth() }}
       onClose={closeProperty}
       onOpenItem={openItem}
       activeItemId={itemId}
@@ -89,6 +90,7 @@ function MessagesQueue() {
 
   return (
     <div className="h-full flex flex-col bg-[#F8F9FB] dark:bg-[#0f0f0f]">
+      <div className="px-5 pt-4"><Link className="text-sm font-semibold text-orange-600 underline" href="/messages/celebrations">Plan celebration messages</Link></div>
       <div className="flex flex-1 overflow-hidden gap-4 p-4">
         {/* Left: property list */}
         <div
@@ -112,11 +114,10 @@ function MessagesQueue() {
         {/* Right: the property's updates */}
         {panel && (
           <>
-            <div className="hidden lg:flex lg:flex-col flex-1 min-w-0 bg-white dark:bg-[#1a1a1a] border border-gray-100 dark:border-white/10 rounded-2xl overflow-hidden relative">
+            <div className="fixed inset-0 z-50 lg:relative lg:inset-auto lg:z-auto flex flex-col flex-1 min-w-0 bg-white dark:bg-[#1a1a1a] border border-gray-100 dark:border-white/10 lg:rounded-2xl overflow-hidden">
               {panel}
             </div>
-            {/* Phones: full-screen overlay, like the Manage Properties detail */}
-            <div className="lg:hidden fixed inset-0 z-50 bg-white dark:bg-[#1a1a1a] overflow-y-auto">{panel}</div>
+
           </>
         )}
       </div>

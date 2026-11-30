@@ -1,8 +1,78 @@
 # Changelog
 
+## 2026-11-30 - Broker management
+
+Branch: `feat/phase4-broker-management`.
+
+- Added broker overview, roster/invitations, allocations, read-only portfolio/detail, settings, operation status and audit screens. Navigation uses current server membership/capabilities.
+- Added verified-email invitation preview/acceptance and explicit agent consent to enroll selected confirmed properties. Personal properties are not automatically shared.
+- Added revision-guarded previews and confirmation for batch store, activate and reassign operations. Show pending delivery/processing blockers and preserve inputs on recoverable conflicts.
+- Added removal previews, capacity feedback, short-lived document links and permitted contact/assignment history. Private agent notes/amounts remain outside broker views.
+- Read-only polling never sends client messages or starts provider work. Invitation links are shared manually. Responsive desktop/mobile layouts were reviewed.
+- Requires backend migration `7b8c9d0e1f2a` after celebration migration `6a7b8c9d0e1f`, operator provisioning and `BROKER_MANAGEMENT_ENABLED=true`. Migrations were validated on disposable PostgreSQL; the configured application/test database has not been migrated by this work.
+- Validation: all 26 API/logic tests and 23 browser scenarios passed (7 broker, 4 celebration, 12 onboarding), plus standalone TypeScript, targeted ESLint and production build. Final copy edits passed TypeScript, lint and all seven broker scenarios again.
+- Staging authentication/storage/delivery smoke tests and custody/billing/retention review remain rollout steps. Pooled brokerage billing is outside this release.
+
+
+## 2026-11-27 - Celebration calendar and outreach review
+
+Branch: `feat/phase4-celebration-calendar`.
+
+- Added `/messages/celebrations`, linked from Messages, with a reviewed 2027 shortlist and explicit grouping of the same client's properties.
+- Show matching occasions from verified interests, annual capacity, planned/skipped occasions and contact history. Agents personalize messages before adding them to the queue.
+- Added a celebration queue-card editor with optimistic revision checks and skip controls. Saving wording requires the current prepared draft to be reviewed again; copy remains separate from contact.
+- No automatic client send or provider lookup. Fixed dates and the two-celebration/five-touchpoint budgets are enforced by the backend.
+- Requires backend migration `6a7b8c9d0e1f`. Initial catalog has ten occasions; other years and the full source workbook are not automatically imported.
+- Browser validation: all 16 tests passed, including four celebration tests and 12 existing onboarding tests. Standalone TypeScript, targeted lint, all 12 onboarding API/logic tests and the production build passed. Desktop/mobile screenshots were reviewed.
+
+
 All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [2026-11-27] — Structured property onboarding integration
+
+### Added
+- One review flow for manual drafts, individual PDF uploads, bulk intake and resumed drafts. Upload results retain their exact property and job IDs; additional reports attach to the same property.
+- Durable extraction/processing status with bounded GET polling, cancellation on navigation and explicit retries using the replacement job ID. Confirmation starts processing through the backend confirmation endpoint only.
+- Editable property details, explicit acceptance of extracted identity/system suggestions, separate system units, targeted improvements, replacement scope/year/material, private values/notes, and structured credit choices. Inspection dates and documents remain optional; inspection-based ages require a date.
+- Searchable client-interest taxonomy, category counts, custom interests with parent context, school affiliations and pet names. Custom text stays unverified, duplicates are prevented, and related interests are never selected automatically.
+- Confirmed properties expose saved improvement/interest counts and a link back to review details and edit interests.
+- Automated onboarding contract tests and mocked Playwright browser scenarios. Browser tests use port 3100, fake authentication and intercepted APIs; they do not call storage, extraction, billing or paid providers.
+
+### Changed
+- Draft saves use `expected_revision` and send changed fields only. Server-owned metadata is excluded, and unchanged sale facts retain their provenance.
+- Revision conflicts preserve local edits and offer an explicit comparison/rebase. Quota and ownership conflicts reload the server revision after the backend commits edits. Transferring an existing property requires a separate explicit confirmation.
+- Legacy drafts opt into the structured flow explicitly and retain their previous notes for review. Confirmed legacy properties keep their existing controls.
+- Unsaved edits warn before leaving; responsive review controls support mobile use. PDF validation, attachment limits and linked-document removal checks provide immediate feedback.
+
+### Deployment and validation
+- Requires the backend onboarding APIs and migration `4e5f6a7b8c9d`, followed by the verification/trial migration `5f6a7b8c9d0e` for the combined Phase 4 release. This frontend change does not apply migrations or enable provider flags.
+- Run `npm test`, `npm run test:browser`, `npm run typecheck`, and `npm run build`. Install the test browser once with `npx playwright install chromium`.
+- Validation: 26 API/logic tests and 12 browser scenarios passed, along with standalone TypeScript, targeted lint for the new flow/tests and the production build. Desktop and mobile review screenshots were inspected. Existing repository-wide lint issues remain outside this change.
+- Before rollout, smoke-test authenticated staging uploads, durable storage, real extraction and generated reminders. Mocked UI/contract tests do not verify those deployed services.
+
+## [2026-11-25] — Verification triggers and trial entitlements
+
+### Added
+- Property details (Manage Properties, Dashboard and Messages) now issue the explicit `open_property` verification command. Insurance update cards issue `insurance_review`; the verification panel provides `manual_refresh` when eligible.
+- Typed verification command, status and request APIs, with JWT authentication. Requests poll with GET only, respect retry times, stop on terminal states or after 120 reads, and discard results after a property switch. React effect replay reuses the original command.
+- Verification status shows saved-evidence reuse, last check, next lookup/retry, rollout-disabled and unavailable states, and links to open system reviews. Completed checks reload systems, permit notices and messages.
+- Shared billing capabilities drive valuation, appreciation and verification locks. Upgrade and manage-billing actions use the backend's remediation field. Unknown access hides cached paid data and offers a retry; billing refreshes on focus, navigation, plan changes and paid-through boundaries.
+- Isolated API/polling/entitlement tests: `node --test tests/phase4.test.mjs` (no provider calls).
+
+### Changed
+- Billing locks take priority over upload slots, including accounts below the free property limit. Basic inspection work, manual system controls and reminders remain available.
+- Dashboard quota/touchpoint stats survive an unavailable paid opportunities endpoint. Valuation fetches wait for confirmed access; cached messages refresh when access changes.
+- Manage Properties and Messages each mount one responsive detail panel, avoiding duplicate open commands from hidden desktop/mobile panels.
+- The add-property screen handles structured manage-billing locks and rechecks eligibility after a successful plan change.
+- Completed verification refreshes both the selected property's updates and the monthly message queue counts.
+
+### Deployment and validation
+- Pair with backend migration `5f6a7b8c9d0e` and the Phase 4 capabilities/verification APIs. Set frontend `NEXT_PUBLIC_API_URL` to that backend before building.
+- Verification rollout remains controlled by backend `PROPERTY_VERIFICATION_TRIGGERS_ENABLED` and its allowlist/budget policy. Flag-off is a normal UI state. This frontend work does not apply migrations or enable providers.
+- Production build, standalone TypeScript and 14 isolated tests pass. Existing repository lint violations remain; integration changes add none. Run `node node_modules/typescript/bin/tsc --noEmit --incremental false` separately because the existing Next.js configuration ignores TypeScript build errors.
+- Before enabling the pilot, validate authenticated staging flows for paid/free/payment-held users, cached and fresh checks, review confirmation, property switching, and billing downgrade. No live provider validation was performed here.
 
 ## [2026-11-18] — Permit Checks & System Update Checks (pairs with backend PR #72)
 

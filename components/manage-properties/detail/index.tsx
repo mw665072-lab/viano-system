@@ -1,6 +1,9 @@
 "use client"
+import { VerificationPanel } from "@/components/manage-properties/verification-panel";
+import { OnboardingSummary } from "@/components/manage-properties/onboarding/summary";
+import { FeatureAccessNotice, useCapabilities } from "@/components/billing/capabilities";
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
 import { Pencil, Download, Trash2, Wrench, TrendingUp, Plus, Settings, Droplets, Wind, Home, ArrowLeft, Calendar, Hammer, RefreshCw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { processAPI, documentAPI, MessageResponse, systemsAPI, SystemResponse, propertyAPI, CMAResponse } from "@/lib/api"
@@ -122,7 +125,12 @@ export function PropertyDetailPanel({
     onContinueSetup,
     onShowToast,
 }: PropertyDetailPanelProps) {
-    const [messages, setMessages] = useState<MessageResponse[]>([])
+    const { capabilities, revision: accessRevision, loading: accessLoading, error: accessError } = useCapabilities()
+    const canValue = capabilities.property_valuation?.allowed === true
+    const [verificationVersion, setVerificationVersion] = useState(0)
+    const [storedMessages, setMessages] = useState<MessageResponse[]>([])
+    const [messageRevision, setMessageRevision] = useState(-1)
+    const messages = !accessLoading && !accessError && messageRevision === accessRevision ? storedMessages : []
     const [messageCount, setMessageCount] = useState<number>(property.totalIssues)
     const [isLoadingMessages, setIsLoadingMessages] = useState(false)
 
@@ -143,9 +151,14 @@ export function PropertyDetailPanel({
     // CMA comes from the parent's batch fetch (cmaProp). A manual "Get latest value" refresh
     // stashes its result here so the card updates immediately; it's tagged with property_id so
     // it's ignored once a different property is selected (then we fall back to the batch value).
-    const [refreshedCMA, setRefreshedCMA] = useState<CMAResponse | null>(null)
+    const [refreshedCMA, setRefreshedCMA] = useState<{ value: CMAResponse; revision: number } | null>(null)
     const [isRefreshingCMA, setIsRefreshingCMA] = useState(false)
-    const cma = refreshedCMA && refreshedCMA.property_id === property.id ? refreshedCMA : (cmaProp ?? null)
+    const cmaGeneration = useRef(0)
+    useEffect(() => {
+        cmaGeneration.current += 1
+        return () => { cmaGeneration.current += 1 }
+    }, [property.id, accessRevision, canValue])
+    const cma = canValue ? (refreshedCMA?.revision === accessRevision && refreshedCMA.value.property_id === property.id ? refreshedCMA.value : (cmaProp ?? null)) : null
 
     const [inspectionDate, setInspectionDate] = useState<string | null>(null)
 
@@ -163,6 +176,7 @@ export function PropertyDetailPanel({
     }
 
     useEffect(() => {
+        let live = true
         const fetchMessages = async () => {
             if (!property.processId) {
                 setMessageCount(property.totalIssues)
@@ -173,19 +187,23 @@ export function PropertyDetailPanel({
             setIsLoadingMessages(true)
             try {
                 const fetchedMessages = await processAPI.getMessages(property.processId)
+                if (!live) return
                 setMessages(fetchedMessages)
+                setMessageRevision(accessRevision)
                 setMessageCount(fetchedMessages.length)
             } catch (err) {
+                if (!live) return
                 console.error('Error fetching messages:', err)
                 setMessageCount(property.totalIssues)
                 setMessages([])
             } finally {
-                setIsLoadingMessages(false)
+                if (live) setIsLoadingMessages(false)
             }
         }
 
         fetchMessages()
-    }, [property.processId, property.totalIssues])
+        return () => { live = false }
+    }, [property.processId, property.totalIssues, verificationVersion, accessRevision])
 
     useEffect(() => {
         const fetchDocumentCount = async () => {
@@ -209,6 +227,7 @@ export function PropertyDetailPanel({
     }, [property.id, property.processId])
 
     useEffect(() => {
+        let live = true
         const fetchSystems = async () => {
             if (!property.id || property.isDraft) {
                 setSystems([])
@@ -218,27 +237,32 @@ export function PropertyDetailPanel({
             setIsLoadingSystems(true)
             try {
                 const data = await systemsAPI.getSystems(property.id)
+                if (!live) return
                 setSystems(data)
             } catch (err) {
+                if (!live) return
                 console.error('Error fetching systems:', err)
                 setSystems([])
             } finally {
-                setIsLoadingSystems(false)
+                if (live) setIsLoadingSystems(false)
             }
         }
 
         fetchSystems()
-    }, [property.id, property.isDraft])
+        return () => { live = false }
+    }, [property.id, property.isDraft, verificationVersion])
 
     // "Get latest value" — the only call that hits the external valuation API (slow + costs a
     // credit), so it's an explicit button, never automatic. Updates this card and the parent map.
     const handleRefreshCMA = async () => {
-        if (!property.id || property.isDraft || isRefreshingCMA) return
+        if (!canValue || !property.id || property.isDraft || isRefreshingCMA) return
 
+        const generation = cmaGeneration.current
         setIsRefreshingCMA(true)
         try {
             const fresh = await propertyAPI.refreshCMA(property.id)
-            setRefreshedCMA(fresh)
+            if (generation !== cmaGeneration.current) return
+            setRefreshedCMA({ value: fresh, revision: accessRevision })
             onCmaRefreshed?.(fresh)
             onShowToast?.('Home value updated', 'success')
         } catch (err) {
@@ -480,7 +504,7 @@ export function PropertyDetailPanel({
                                         <TrendingUp className="w-4 h-4 text-[#E8730A]" />
                                     </div>
                                 </div>
-                                {cmaLoading && !cma ? (
+                                {!canValue ? <FeatureAccessNotice feature="property_valuation" /> : cmaLoading && !cma ? (
                                     <>
                                         <Skeleton className="h-8 w-40 max-w-full mt-1" />
                                         <Skeleton className="h-4 w-48 max-w-full mt-2" />
@@ -499,7 +523,7 @@ export function PropertyDetailPanel({
                                         <p className="text-xs text-gray-400 mt-1">Valuation pending — get the latest estimate below.</p>
                                     </>
                                 )}
-                                {!property.isDraft && !isReadOnly && (
+                                {canValue && !property.isDraft && !isReadOnly && (
                                     <button
                                         onClick={handleRefreshCMA}
                                         disabled={isRefreshingCMA}
@@ -548,6 +572,8 @@ export function PropertyDetailPanel({
                         </div>
                     </div>
 
+                    {!property.isDraft && !isReadOnly && <OnboardingSummary key={property.id} propertyId={property.id} />}
+
                     {/* Systems Section */}
                     {!property.isDraft && (
                         <>
@@ -571,6 +597,9 @@ export function PropertyDetailPanel({
                                     </div>
                                 </div>
 
+                                {property.id && !property.isDraft && !isReadOnly && (
+                                    <VerificationPanel propertyId={property.id} onResolved={() => setVerificationVersion(value => value + 1)} />
+                                )}
                                 {property.id && !isLoadingSystems && systems.length > 0 && (
                                     <PermitNotices
                                         propertyId={property.id}

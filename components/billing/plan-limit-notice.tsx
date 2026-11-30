@@ -22,6 +22,8 @@ const BUTTON_LABELS: Record<LimitAction, string> = {
 }
 
 interface PlanLimitNoticeProps {
+  title?: string
+  buttonLabel?: string
   action: LimitAction
   /** Main text. Usually the backend's message, or the drafts copy. */
   message: string
@@ -40,6 +42,8 @@ interface PlanLimitNoticeProps {
  */
 export function PlanLimitNotice({
   action,
+  title,
+  buttonLabel,
   message,
   note,
   onPlanChanged,
@@ -73,7 +77,7 @@ export function PlanLimitNotice({
       <div className="flex items-start gap-3">
         <AlertCircle className="w-5 h-5 text-amber-600 dark:text-amber-400 flex-shrink-0 mt-0.5" />
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-semibold text-amber-900 dark:text-amber-300">{TITLES[action]}</p>
+          <p className="text-sm font-semibold text-amber-900 dark:text-amber-300">{title ?? TITLES[action]}</p>
           <p className="mt-0.5 text-sm text-amber-800 dark:text-amber-300/90">{message}</p>
           {note && <p className="mt-1 text-xs text-amber-700 dark:text-amber-400/80">{note}</p>}
           {portalError && <p className="mt-1 text-xs text-red-600 dark:text-red-400">{portalError}</p>}
@@ -81,16 +85,16 @@ export function PlanLimitNotice({
           <div className="mt-3">
             {action === "review_drafts" ? (
               <Link href={DRAFTS_LIST_HREF} className={buttonClass}>
-                {BUTTON_LABELS[action]}
+                {(buttonLabel ?? BUTTON_LABELS[action])}
                 <ArrowRight className="w-3.5 h-3.5" />
               </Link>
             ) : action === "update_payment" ? (
               <button type="button" onClick={openPortal} disabled={openingPortal} className={buttonClass}>
-                {openingPortal ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : BUTTON_LABELS[action]}
+                {openingPortal ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : (buttonLabel ?? BUTTON_LABELS[action])}
               </button>
             ) : (
               <button type="button" onClick={() => setUpgradeOpen(true)} className={buttonClass}>
-                {BUTTON_LABELS[action]}
+                {(buttonLabel ?? BUTTON_LABELS[action])}
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             )}

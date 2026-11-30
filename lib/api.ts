@@ -1,3 +1,4 @@
+import type { DraftForm, DraftPatch, DraftReview, OnboardingJob, OnboardingUpload, OnboardingConfirmation, DocumentKind, InterestTaxonomy, InterestSearch } from "./onboarding";
 // lib/api.ts - API Service Layer for VianoSystems
 // Updated to match exact backend OpenAPI schemas
 // Includes JWT refresh token handling and 401 interceptor
@@ -102,6 +103,9 @@ function extractApiErrorMessage(body: unknown): string | undefined {
         for (const key of ['message', 'prompt', 'detail', 'error']) {
             if (typeof d[key] === 'string') return d[key] as string;
         }
+        const lock = d.billing_action ? d : (d.quota as { billing_lock?: BillingLock } | undefined)?.billing_lock;
+        if (lock?.billing_action === 'manage_billing') return 'Review your billing details to restore access.';
+        if (lock?.billing_action === 'upgrade') return 'An active paid plan is needed for this feature.';
     }
 
     for (const key of ['message', 'error']) {
@@ -137,13 +141,13 @@ async function throwUploadError(response: Response, fallback: string): Promise<n
 }
 
 // Generic fetch wrapper with error handling
-async function apiRequest<T>(
+export async function apiRequest<T>(
     endpoint: string,
     options: RequestInit = {}
 ): Promise<T> {
     const url = `${API_BASE_URL}${endpoint}`;
 
-    const defaultHeaders: HeadersInit = buildFetchHeaders();
+    const defaultHeaders: HeadersInit = buildFetchHeaders({}, !(typeof FormData !== "undefined" && options.body instanceof FormData));
 
     const config: RequestInit = {
         ...options,
@@ -250,6 +254,9 @@ async function apiRequest<T>(
         const detail = (body && typeof body === 'object' && 'detail' in (body as Record<string, unknown>))
             ? (body as Record<string, unknown>).detail
             : body;
+        if (response.status === 402 && typeof window !== 'undefined' && detail && typeof detail === 'object') {
+            window.dispatchEvent(new CustomEvent('viano:billing-denied', { detail }));
+        }
         throw new ApiError(message, response.status, detail);
     }
 
@@ -755,7 +762,58 @@ export const outreachAPI = {
 
 // ============ PERMIT VERIFICATION APIs ============
 // System Update Checks (questions) and automatic-update notices. Pure database work: no paid calls.
+export type PaidFeature = 'permit_verification' | 'property_valuation' | 'sale_enrichment';
+export type VerificationTrigger = 'open_property' | 'insurance_review' | 'manual_refresh';
+export interface BillingLock {
+    feature?: PaidFeature | 'property_creation';
+    code?: string;
+    requires_upgrade?: boolean;
+    billing_action?: 'upgrade' | 'manage_billing';
+}
+export interface FeatureCapability extends BillingLock {
+    allowed: boolean;
+    reason: string | null;
+    next_boundary: string | null;
+}
+export interface VerificationRequest {
+    request_id: string | null;
+    property_id?: string;
+    state: 'pending' | 'running' | 'completed' | 'skipped' | 'failed' | 'unknown';
+    reason: string | null;
+    trigger?: VerificationTrigger;
+    triggers?: VerificationTrigger[];
+    provider_run_id?: string | null;
+    attempts?: number;
+    next_retry_at?: string | null;
+    created_at?: string | null;
+    completed_at?: string | null;
+    cache_reused?: boolean;
+    poll_url?: string;
+    last_checked_at?: string | null;
+    next_eligible_at?: string | null;
+    capability?: FeatureCapability;
+}
+export interface PropertyVerificationStatus {
+    property_id: string;
+    eligible: boolean;
+    reason: string;
+    last_checked_at: string | null;
+    next_eligible_at: string | null;
+    cache_reused: boolean;
+    latest_request: VerificationRequest | null;
+    open_review_count: number;
+    capability: FeatureCapability;
+}
+
 export const verificationAPI = {
+    refresh: (propertyId: string, reason: VerificationTrigger) =>
+        apiRequest<VerificationRequest>(`/api/property/my-properties/${encodeURIComponent(propertyId)}/verification-refresh`, {
+            method: 'POST', body: JSON.stringify({ reason }),
+        }),
+    getStatus: (propertyId: string) =>
+        apiRequest<PropertyVerificationStatus>(`/api/property/my-properties/${encodeURIComponent(propertyId)}/verification-status`),
+    getRequest: (requestId: string) =>
+        apiRequest<VerificationRequest>(`/api/property/verification-requests/${encodeURIComponent(requestId)}`),
     /**
      * Yes, the system was replaced on this date. Resets its age (source realtor_confirmed) and
      * replans its alerts. Repeating returns the same outcome. 409 `review_closed` | `stale_revision`
@@ -1658,6 +1716,7 @@ export interface AnniversaryCardResponse {
 
 /** check_in | system_alert | system_update | anniversary | insurance | home_value | maintenance | negotiated_win | intro | other */
 export type OutreachKind =
+    | "celebration"
     | 'check_in' | 'system_alert' | 'system_update' | 'anniversary' | 'insurance' | 'home_value'
     | 'maintenance' | 'negotiated_win' | 'intro' | 'other';
 
@@ -1772,6 +1831,7 @@ export interface OutreachContact {
 }
 
 export interface OutreachCard {
+    celebration?: import("./celebrations").CelebrationPlan | null;
     item_id: string;
     property_id: string;
     address: string;
@@ -1976,6 +2036,7 @@ export interface SubscriptionResponse {
 }
 
 export interface BillingStatusResponse {
+    capabilities?: Partial<Record<PaidFeature, FeatureCapability>>;
     user_id: string;
     /** Every property row, drafts and transferred included. Not the plan usage — see active_properties. */
     total_properties: number;
@@ -1996,7 +2057,7 @@ export interface BillingStatusResponse {
 }
 
 /** Response from GET /api/billing/can-add-property. */
-export interface CanAddPropertyResponse {
+export interface CanAddPropertyResponse extends BillingLock {
     allowed: boolean;
     reason: string;
     requires_subscription: boolean;
@@ -2044,6 +2105,7 @@ export interface CMAResponse {
 
 // Bulk Upload Types
 export interface BulkUploadQuotaResponse {
+    billing_lock?: BillingLock | null;
     /** Properties the user can still confirm (plan limit minus active). Always 0 when past_due. */
     remaining: number;
     /** Active (confirmed, live) properties. */
@@ -2058,7 +2120,8 @@ export interface BulkUploadQuotaResponse {
 }
 
 /** `detail` of a 402 from upload, bulk upload, confirm, or create. */
-export interface QuotaLimitDetail {
+export interface QuotaLimitDetail extends BillingLock {
+    quota?: { billing_lock?: BillingLock | null };
     message: string;
     requires_subscription: boolean;
 }
@@ -2383,3 +2446,29 @@ export function getStoredUserInfo(): { userId: string | null; email: string | nu
         name: localStorage.getItem('userName'),
     };
 }
+
+
+// Structured Add Property flow. Mutations always carry the last reviewed revision.
+export const onboardingAPI = {
+    create: (fields: Partial<DraftForm> = {}) => apiRequest<DraftReview>('/api/property/drafts', { method: 'POST', body: JSON.stringify(fields) }),
+    review: (id: string) => apiRequest<DraftReview>(`/api/property/my-properties/${encodeURIComponent(id)}/review`),
+    enable: (id: string) => apiRequest<DraftReview>(`/api/property/my-properties/${encodeURIComponent(id)}/onboarding`, { method: 'POST' }),
+    save: (id: string, patch: DraftPatch) => apiRequest<DraftReview>(`/api/property/my-properties/${encodeURIComponent(id)}/draft`, { method: 'PATCH', body: JSON.stringify(patch) }),
+    confirm: (id: string, patch: DraftPatch & { confirm_conflict?: boolean }) => apiRequest<OnboardingConfirmation>(`/api/property/my-properties/${encodeURIComponent(id)}/confirm`, { method: 'POST', body: JSON.stringify(patch) }),
+    upload: (file: File, kind: DocumentKind, id?: string) => {
+        const body = new FormData();
+        body.append('file', file);
+        const query = new URLSearchParams({ doc_type: kind });
+        if (id) query.set('property_id', id);
+        return apiRequest<OnboardingUpload>(`/api/property/upload-and-extract?${query}`, { method: 'POST', body });
+    },
+    getJob: (id: string, signal?: AbortSignal) => apiRequest<OnboardingJob>(`/api/property/extraction-jobs/${encodeURIComponent(id)}`, { signal }),
+    retryJob: (id: string) => apiRequest<OnboardingJob>(`/api/property/extraction-jobs/${encodeURIComponent(id)}/retry`, { method: 'POST' }),
+    taxonomy: () => apiRequest<InterestTaxonomy>('/api/interests/taxonomy'),
+    searchInterests: (q: string, category: string, offset = 0, signal?: AbortSignal) => {
+        const query = new URLSearchParams({ q, offset: String(offset), limit: '25' });
+        if (category) query.set('category_id', category);
+        return apiRequest<InterestSearch>(`/api/interests/search?${query}`, { signal });
+    },
+    updateInterests: (id: string, revision: number, interests: DraftForm['interests']) => apiRequest<DraftReview>(`/api/property/my-properties/${encodeURIComponent(id)}/interests`, { method: 'PUT', body: JSON.stringify({ expected_revision: revision, interests }) }),
+};

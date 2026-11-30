@@ -48,3 +48,6 @@ sweep.yaml
 
 Viano Updates - 6_29.md
 report/
+# Browser test artifacts
+/test-results/
+/playwright-report/

@@ -1,4 +1,7 @@
 "use client"
+import { CelebrationEditor } from "./celebration-editor"
+import { VerificationPanel } from "@/components/manage-properties/verification-panel"
+import { useCapabilities } from "@/components/billing/capabilities"
 
 import React, { useCallback, useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
@@ -123,6 +126,11 @@ function MessageCardBody({
 
   // Draft preparation. Auto-prepare runs at most once per open (guarded by a ref, so StrictMode's
   // double effect in development doesn't call it twice); after that only an explicit action does.
+  const { revision: accessRevision, loading: accessLoading, error: accessError, refresh: refreshAccess } = useCapabilities()
+  const [cardRevision, setCardRevision] = useState(-1)
+  const accessPending = accessLoading || accessError || cardRevision !== accessRevision
+  const accessGeneration = useRef(0)
+  useEffect(() => { accessGeneration.current += 1 }, [accessRevision, accessLoading, accessError])
   const autoPrepareStartedRef = useRef(false)
   const [prepareDone, setPrepareDone] = useState(false)
   const [repreparing, setRepreparing] = useState(false)
@@ -169,27 +177,30 @@ function MessageCardBody({
   // Load the card: a pure database read.
   useEffect(() => {
     let live = true
+    autoPrepareStartedRef.current = false
     outreachAPI.getCard(itemId).then(
       (c) => {
-        if (live) setCard(c)
+        if (live) { setCard(c); setCardRevision(accessRevision); setLoadError(null) }
       },
       (err: unknown) => {
         if (!live) return
         // A 404 (removed, transferred, someone else's) is an expected state, not an error.
         if (!(err instanceof ApiError && err.status === 404)) console.error("Outreach card fetch error:", err)
         setLoadError(err)
+        setCardRevision(accessRevision)
       },
     )
     return () => {
       live = false
     }
-  }, [itemId, loadVersion])
+  }, [itemId, loadVersion, accessRevision])
 
   const reloadCard = useCallback(() => {
+    const generation = accessGeneration.current
     outreachAPI
       .getCard(itemId)
       .then((c) => {
-        if (aliveRef.current) setCard(c)
+        if (aliveRef.current && generation === accessGeneration.current) setCard(c)
       })
       .catch((err: unknown) => console.error("Outreach card refetch error:", err))
   }, [itemId])
@@ -230,17 +241,18 @@ function MessageCardBody({
   }, [onChanged])
 
   const runPrepare = useCallback(() => {
+    const generation = accessGeneration.current
     outreachAPI
       .prepare(itemId)
       .then((c) => {
-        if (!aliveRef.current) return
+        if (!aliveRef.current || generation !== accessGeneration.current) return
         setCard(c)
         setChecking(false)
         setCheckingStalled(false)
         setPrepareError(c.withdrawn || c.draft.status === "ready" ? null : "The message isn't ready yet.")
       })
       .catch((err: unknown) => {
-        if (!aliveRef.current) return
+        if (!aliveRef.current || generation !== accessGeneration.current) return
         const code = getOutreachErrorCode(err)
         if (code === "verification_pending") {
           waitForPermitCheck()
@@ -263,7 +275,7 @@ function MessageCardBody({
         setPrepareError(getFriendlyErrorMessage(err, "We couldn't prepare the message. Please try again."))
       })
       .finally(() => {
-        if (!aliveRef.current) return
+        if (!aliveRef.current || generation !== accessGeneration.current) return
         setPrepareDone(true)
         setRepreparing(false)
       })
@@ -275,7 +287,7 @@ function MessageCardBody({
 
   // On hold for a System Update Check: nothing to prepare or copy until it's answered.
   const isHeld = held || card?.verification?.state === "awaiting_review"
-  const needsPrepare = !!card && !card.withdrawn && !isHeld && card.draft.status !== "ready"
+  const needsPrepare = !accessPending && !!card && !card.withdrawn && !isHeld && card.draft.status !== "ready"
 
   // Auto-prepare once per open when the draft is missing or stale.
   useEffect(() => {
@@ -431,7 +443,7 @@ function MessageCardBody({
       {/* Header */}
       <div className="flex items-start gap-3 px-5 sm:px-6 py-4 border-b border-gray-100 dark:border-white/10">
         <div className="min-w-0 flex-1">
-          {isLoading ? (
+          {isLoading || accessPending ? (
             <div className="space-y-2">
               <Skeleton className="h-5 w-48 rounded" />
               <Skeleton className="h-3 w-56 rounded" />
@@ -475,8 +487,16 @@ function MessageCardBody({
         </button>
       </div>
 
+      {card?.kind === 'insurance' && !card.withdrawn && <VerificationPanel propertyId={card.property_id} reason="insurance_review" onResolved={() => {
+        autoPrepareStartedRef.current = false
+        reloadCard()
+        onChanged?.()
+      }} />}
+      {accessPending && <p role="status" className="p-5 text-sm text-gray-500">{accessError
+        ? <>Message access could not be checked. <button type="button" onClick={refreshAccess} className="underline">Retry access check</button></>
+        : 'Refreshing message access…'}</p>}
       {/* Body */}
-      <div className="flex-1 overflow-y-auto overscroll-contain px-5 sm:px-6 py-5 space-y-5">
+      <div hidden={accessPending} className="flex-1 overflow-y-auto overscroll-contain px-5 sm:px-6 py-5 space-y-5">
         {isLoading && (
           <div className="space-y-5" aria-busy="true">
             <div className="space-y-2">
@@ -579,6 +599,8 @@ function MessageCardBody({
                 </p>
               </div>
             )}
+
+            {card.celebration && <CelebrationEditor key={`${card.celebration.plan_id}:${card.celebration.revision}`} plan={card.celebration} onChanged={() => { setLoadVersion(v => v + 1); setPrepareDone(false); setCopied(false); setCopyError(null); onChanged?.() }} />}
 
             {/* Message to the homeowner (a System Update Check offers an optional question instead) */}
             {!card.withdrawn && !isHeld && (
@@ -747,7 +769,7 @@ function MessageCardBody({
       </div>
 
       {/* Footer: Mark contacted (pending, not withdrawn) */}
-      {card && !loadError && !card.withdrawn && !card.contact && !review && !isHeld && (
+      {!accessPending && card && !loadError && !card.withdrawn && !card.contact && !review && !isHeld && (
         <div className="px-5 sm:px-6 py-3 border-t border-gray-100 dark:border-white/10 bg-white dark:bg-[#161616] pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <MarkContacted
             itemId={itemId}

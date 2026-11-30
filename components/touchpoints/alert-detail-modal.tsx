@@ -1,4 +1,5 @@
 "use client"
+import { useCapabilities } from "@/components/billing/capabilities"
 
 import React, { useCallback, useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
@@ -48,6 +49,9 @@ interface AlertDetailModalProps {
 }
 
 export function AlertDetailModal({ messageId, open, onClose }: AlertDetailModalProps) {
+  const { capabilities, revision: accessRevision, loading: accessLoading, error: accessError } = useCapabilities()
+  const canValue = capabilities.property_valuation?.allowed === true
+  const [detailRevision, setDetailRevision] = useState(-1)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [detail, setDetail] = useState<TouchpointDetailResponse | null>(null)
@@ -73,6 +77,7 @@ export function AlertDetailModal({ messageId, open, onClose }: AlertDetailModalP
       const result = await propertyAPI.getTouchpointDetail(id)
       if (activeMessageIdRef.current !== id) return
       setDetail(result)
+      setDetailRevision(accessRevision)
     } catch (err) {
       if (activeMessageIdRef.current !== id) return
       console.error("Touchpoint detail fetch error:", err)
@@ -80,7 +85,7 @@ export function AlertDetailModal({ messageId, open, onClose }: AlertDetailModalP
     } finally {
       if (activeMessageIdRef.current === id) setIsLoading(false)
     }
-  }, [])
+  }, [accessRevision])
 
   const fetchCard = useCallback(async (id: string) => {
     setCardLoading(true)
@@ -108,7 +113,7 @@ export function AlertDetailModal({ messageId, open, onClose }: AlertDetailModalP
     if (open && messageId) {
       fetchDetail(messageId)
     }
-  }, [open, messageId, fetchDetail])
+  }, [open, messageId, fetchDetail, accessRevision])
 
   // Lazily generate/fetch the card once detail confirms this is a
   // card-eligible anniversary touchpoint (keeps the main modal snappy).
@@ -240,7 +245,7 @@ export function AlertDetailModal({ messageId, open, onClose }: AlertDetailModalP
             </div>
           )}
 
-          {detail && detail.message_id === messageId && !isLoading && !error && (
+          {!accessLoading && !accessError && detailRevision === accessRevision && detail && detail.message_id === messageId && !isLoading && !error && (
             <>
               {/* Meta row */}
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-gray-500 dark:text-gray-400">
@@ -415,7 +420,7 @@ export function AlertDetailModal({ messageId, open, onClose }: AlertDetailModalP
               )}
 
               {/* CMA */}
-              {detail.cma && (
+              {canValue && detail.cma && (
                 <section>
                   <h3 className="flex items-center gap-2 mb-2 text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
                     <TrendingUp className="w-4 h-4 text-emerald-500" />

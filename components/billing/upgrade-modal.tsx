@@ -150,6 +150,7 @@ export function UpgradeModal({ open, onClose, onChanged }: UpgradeModalProps) {
     setActionError(null)
     try {
       await billingAPI.changePlan(confirmPreview.plan, confirmPreview.proration_date)
+      window.dispatchEvent(new Event("viano:billing-changed"))
       onChanged?.()
       onClose()
     } catch (err) {
