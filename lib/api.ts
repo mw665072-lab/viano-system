@@ -141,7 +141,7 @@ async function throwUploadError(response: Response, fallback: string): Promise<n
 }
 
 // Generic fetch wrapper with error handling
-async function apiRequest<T>(
+export async function apiRequest<T>(
     endpoint: string,
     options: RequestInit = {}
 ): Promise<T> {
@@ -1716,6 +1716,7 @@ export interface AnniversaryCardResponse {
 
 /** check_in | system_alert | system_update | anniversary | insurance | home_value | maintenance | negotiated_win | intro | other */
 export type OutreachKind =
+    | "celebration"
     | 'check_in' | 'system_alert' | 'system_update' | 'anniversary' | 'insurance' | 'home_value'
     | 'maintenance' | 'negotiated_win' | 'intro' | 'other';
 
@@ -1830,6 +1831,7 @@ export interface OutreachContact {
 }
 
 export interface OutreachCard {
+    celebration?: import("./celebrations").CelebrationPlan | null;
     item_id: string;
     property_id: string;
     address: string;

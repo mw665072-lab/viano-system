@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-11-27 - Celebration calendar and outreach review
+
+Branch: `feat/phase4-celebration-calendar`.
+
+- Added `/messages/celebrations`, linked from Messages, with a reviewed 2027 shortlist and explicit grouping of the same client's properties.
+- Show matching occasions from verified interests, annual capacity, planned/skipped occasions and contact history. Agents personalize messages before adding them to the queue.
+- Added a celebration queue-card editor with optimistic revision checks and skip controls. Saving wording requires the current prepared draft to be reviewed again; copy remains separate from contact.
+- No automatic client send or provider lookup. Fixed dates and the two-celebration/five-touchpoint budgets are enforced by the backend.
+- Requires backend migration `6a7b8c9d0e1f`. Initial catalog has ten occasions; other years and the full source workbook are not automatically imported.
+- Browser validation: all 16 tests passed, including four celebration tests and 12 existing onboarding tests. Standalone TypeScript, targeted lint, all 12 onboarding API/logic tests and the production build passed. Desktop/mobile screenshots were reviewed.
+
+
 All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).

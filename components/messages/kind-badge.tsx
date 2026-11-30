@@ -21,6 +21,7 @@ interface KindStyle {
 }
 
 const KIND_STYLES: Record<OutreachKind, KindStyle> = {
+  celebration: { label: "Celebration", icon: Gift, className: "bg-orange-50 text-orange-700 border-orange-200 dark:bg-orange-500/15 dark:text-orange-300" },
   check_in: {
     label: "Check-in",
     icon: Handshake,

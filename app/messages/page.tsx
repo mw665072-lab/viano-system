@@ -1,5 +1,6 @@
 "use client"
 
+import Link from "next/link"
 import React, { Suspense, useCallback, useEffect, useMemo } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import {
@@ -89,6 +90,7 @@ function MessagesQueue() {
 
   return (
     <div className="h-full flex flex-col bg-[#F8F9FB] dark:bg-[#0f0f0f]">
+      <div className="px-5 pt-4"><Link className="text-sm font-semibold text-orange-600 underline" href="/messages/celebrations">Plan celebration messages</Link></div>
       <div className="flex flex-1 overflow-hidden gap-4 p-4">
         {/* Left: property list */}
         <div

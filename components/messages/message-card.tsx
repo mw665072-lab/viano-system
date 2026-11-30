@@ -1,4 +1,5 @@
 "use client"
+import { CelebrationEditor } from "./celebration-editor"
 import { VerificationPanel } from "@/components/manage-properties/verification-panel"
 import { useCapabilities } from "@/components/billing/capabilities"
 
@@ -598,6 +599,8 @@ function MessageCardBody({
                 </p>
               </div>
             )}
+
+            {card.celebration && <CelebrationEditor key={`${card.celebration.plan_id}:${card.celebration.revision}`} plan={card.celebration} onChanged={() => { setLoadVersion(v => v + 1); setPrepareDone(false); setCopied(false); setCopyError(null); onChanged?.() }} />}
 
             {/* Message to the homeowner (a System Update Check offers an optional question instead) */}
             {!card.withdrawn && !isHeld && (
