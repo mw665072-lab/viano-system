@@ -45,6 +45,7 @@ async function setup(page: Page, initial = draft()) {
             }
             state.review.revision++
         }
+        if (pathname === '/api/brokerages/me') return send({ membership: null })
         if (pathname === '/api/auth/user/me') return send({ id: 'onboarding-test-user', first_name: 'Test', last_name: 'Agent', sms_consent: false })
         if (pathname === '/api/billing/status') return send({ has_subscription: true, capabilities: { permit_verification: { allowed: true }, property_valuation: { allowed: true }, sale_enrichment: { allowed: true } } })
         if (pathname === '/api/property/bulk-upload/quota') return send({ remaining: 10, upload_slots: 10, pending_drafts: 0 })

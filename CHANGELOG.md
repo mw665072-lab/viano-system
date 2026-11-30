@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-11-30 - Broker management
+
+Branch: `feat/phase4-broker-management`.
+
+- Added broker overview, roster/invitations, allocations, read-only portfolio/detail, settings, operation status and audit screens. Navigation uses current server membership/capabilities.
+- Added verified-email invitation preview/acceptance and explicit agent consent to enroll selected confirmed properties. Personal properties are not automatically shared.
+- Added revision-guarded previews and confirmation for batch store, activate and reassign operations. Show pending delivery/processing blockers and preserve inputs on recoverable conflicts.
+- Added removal previews, capacity feedback, short-lived document links and permitted contact/assignment history. Private agent notes/amounts remain outside broker views.
+- Read-only polling never sends client messages or starts provider work. Invitation links are shared manually. Responsive desktop/mobile layouts were reviewed.
+- Requires backend migration `7b8c9d0e1f2a` after celebration migration `6a7b8c9d0e1f`, operator provisioning and `BROKER_MANAGEMENT_ENABLED=true`. Migrations were validated on disposable PostgreSQL; the configured application/test database has not been migrated by this work.
+- Validation: all 26 API/logic tests and 23 browser scenarios passed (7 broker, 4 celebration, 12 onboarding), plus standalone TypeScript, targeted ESLint and production build. Final copy edits passed TypeScript, lint and all seven broker scenarios again.
+- Staging authentication/storage/delivery smoke tests and custody/billing/retention review remain rollout steps. Pooled brokerage billing is outside this release.
+
+
 ## 2026-11-27 - Celebration calendar and outreach review
 
 Branch: `feat/phase4-celebration-calendar`.
