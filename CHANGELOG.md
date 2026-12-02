@@ -1,5 +1,26 @@
 # Changelog
 
+## 2026-12-02 - Nearby event suggestions for scheduled reconnects
+
+- Added an event panel to existing relationship check-in cards: choose 10/25/50 miles, search around the scheduled reconnect, review linked sources, confirm relevance and add an event to the draft.
+- Displays event dates, venue-local time, address, straight-line distance and matched interests. Requires source review before selection; preserves normal check-in fallback and does not send or add a touchpoint.
+- Handles preparation-window limits, stale selections, disabled discovery, empty/partial results and server cooldown/access errors. Reloads and prepares the draft after changes.
+- Requires backend migration `9d0e1f2a3b4c`, valid backend provider credentials and opt-in local-event flags. No frontend keys. Existing OpenAI key failed live authentication and Ticketmaster was not configured; live provider verification remains pending.
+- Validation: TypeScript and focused ESLint passed; three new Playwright browser scenarios passed (review/select/fallback, mobile empty/cooldown, future-date guard), plus four existing celebration scenarios. Desktop screenshot inspected.
+
+## 2026-12-01 - Brokerage signup and company-funded test plans
+
+Branch: `feat/phase4-brokerage-signup`.
+
+- Added `/broker/signup` and `/broker/login` using dedicated backend auth endpoints, with required phone/email verification for new company owners. Shared auth components preserve the individual flow and safe return destinations.
+- Added `/broker/register` for existing verified accounts and `/broker/plans` for provisional Starter ($99, 3 seats / 30 properties), Growth ($249, 10 / 150), Scale ($499, 25 / 500) and custom quote requests.
+- Test activation requires explicit confirmation and a current revision. The UI states that no card is charged, access lasts 30 days, and live checkout is unavailable. Quotes persist without activating access; disabled activation and stale-revision errors are displayed.
+- Agents see company-funded access and their allocation instead of individual upgrade prompts. Existing personal subscriptions remain visible with a reminder to review duplicate billing.
+- Invitation tokens survive same-tab signup/login, with verified matching-email acceptance and explicit property enrollment retained. Tokens are removed from the URL and cleared on acceptance.
+- Validation: 26 API/logic tests, 23 existing browser scenarios and 9 new brokerage scenarios passed across regression and focused runs. TypeScript, production build and focused ESLint passed; signup desktop and plans mobile screenshots were reviewed. Broad lint still reports six pre-existing shared layout/sidebar/API errors, verified against HEAD.
+- Requires backend migration `8c9d0e1f2a3b`, `BROKER_MANAGEMENT_ENABLED=true` and, in test deployments only, `BROKER_BILLING_TEST_MODE=true`. Production billing integration and deployed authentication smoke tests remain pending.
+- Added `playwright.local.config.ts` and a headed Chromium lifecycle walkthrough against the real local backend and disposable PostgreSQL, without mocked browser API responses. Validated signup/login, activation, invitations, agent funding and restrictions, allocation/downgrade limits, quotes, cancellation, explicit enrollment, read-only property records, store/restore/reassignment and removal. Clerk/OTP transport is stubbed and the existing property is seeded. HTML reports and traces are retained locally; see the backend `tests/manual/README.md` for setup.
+
 ## 2026-11-30 - Broker management
 
 Branch: `feat/phase4-broker-management`.

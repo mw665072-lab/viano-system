@@ -21,12 +21,13 @@ const Layout = ({ children }: LayoutProps) => {
     const router = useRouter();
 
     // Auth and landing pages should bypass the sidebar/navbar layout
-    const isAuthPage = pathname === "/login" || pathname === "/signup" || pathname === "/" || pathname === "/landing-page";
+    const isAuthPage = ["/broker/login", "/broker/signup", "/broker/invitation"].includes(pathname) || pathname === "/login" || pathname === "/signup" || pathname === "/" || pathname === "/landing-page";
 
     useEffect(() => {
         if (!isAuthPage && !isAuthenticated()) {
             // Come back to this exact page (e.g. the monthly SMS link) after logging in.
-            router.replace(loginUrlFor(window.location.pathname + window.location.search));
+            const returnPath = window.location.pathname + window.location.search;
+            router.replace(pathname.startsWith("/broker") && pathname !== "/broker/register" ? `/broker/login?next=${encodeURIComponent(returnPath)}` : loginUrlFor(returnPath));
         } else {
             setIsCheckingAuth(false);
         }

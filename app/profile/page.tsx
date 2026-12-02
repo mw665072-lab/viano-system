@@ -1050,7 +1050,8 @@ export default function ProfilePage() {
                     <CreditCard className="w-5 h-5 text-gray-400" />
                   </div>
 
-                  {billingStatus?.has_subscription ? (
+                  {billingStatus?.funding_source === 'brokerage' && <div className="mb-4 rounded-xl border border-orange-300 p-4"><p className="font-semibold">Covered by {billingStatus.brokerage_name || 'your brokerage'}</p><p>Your company provides paid features and an allocation of {billingStatus.property_limit} properties. Contact your administrator for allocation changes.</p>{billingStatus.has_subscription && <p className="mt-2">Your existing individual subscription has not been cancelled. Review it below to avoid paying for access you no longer need.</p>}</div>}
+                  {billingStatus?.funding_source === 'brokerage' && !billingStatus.has_subscription ? null : billingStatus?.has_subscription ? (
                     <div className="space-y-4">
                       {(() => {
                         const sub = billingStatus.subscription;

@@ -51,3 +51,5 @@ report/
 # Browser test artifacts
 /test-results/
 /playwright-report/
+/test-results-local/
+/playwright-report-local/
