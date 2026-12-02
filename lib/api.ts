@@ -160,7 +160,7 @@ export async function apiRequest<T>(
     let response = await fetch(url, config);
 
     // Initial 401 interceptor
-    if (response.status === 401 && endpoint !== '/api/auth/login' && endpoint !== '/api/auth/signup' && endpoint !== '/api/auth/refresh') {
+    if (response.status === 401 && endpoint !== '/api/auth/login' && endpoint !== '/api/auth/signup' && endpoint !== '/api/auth/refresh' && endpoint !== '/api/auth/brokerage/login' && endpoint !== '/api/auth/brokerage/signup') {
         const refreshToken = typeof window !== 'undefined' ? localStorage.getItem('refreshToken') : null;
 
         if (!refreshToken) {
@@ -265,6 +265,10 @@ export async function apiRequest<T>(
 
 // ============ AUTHENTICATION APIs =============
 export const authAPI = {
+    brokerageSignup: (data: SignUpRequest & { company_name: string; email_otp: string }) =>
+        apiRequest<SignUpResponse>('/api/auth/brokerage/signup', { method: 'POST', body: JSON.stringify(data) }),
+    brokerageLogin: (data: { email: string; password: string }) =>
+        apiRequest<LoginResponse>('/api/auth/brokerage/login', { method: 'POST', body: JSON.stringify(data) }),
     /**
      * Register a new user
      * - Create user in Clerk
@@ -1831,6 +1835,7 @@ export interface OutreachContact {
 }
 
 export interface OutreachCard {
+    events?: import("./local-events").EventDiscovery | null;
     celebration?: import("./celebrations").CelebrationPlan | null;
     item_id: string;
     property_id: string;
@@ -2036,6 +2041,8 @@ export interface SubscriptionResponse {
 }
 
 export interface BillingStatusResponse {
+    funding_source?: "individual" | "brokerage";
+    brokerage_name?: string | null;
     capabilities?: Partial<Record<PaidFeature, FeatureCapability>>;
     user_id: string;
     /** Every property row, drafts and transferred included. Not the plan usage — see active_properties. */
@@ -2049,7 +2056,7 @@ export interface BillingStatusResponse {
     has_subscription: boolean;
     subscription: SubscriptionResponse | null;
     monthly_cost: number;
-    plan: PlanSlug | 'free';
+    plan: PlanSlug | 'free' | 'brokerage';
     plan_name: string;
     property_limit: number;
     /** Count of scheduled messages currently paused for billing reasons. */
@@ -2310,7 +2317,7 @@ export function safeNextPath(raw: string | null | undefined): string | null {
         const c = raw.charCodeAt(i);
         if (c < 0x20 || c === 0x7f) return null;
     }
-    if (raw.startsWith('/login') || raw.startsWith('/signup')) return null;
+    if (raw.startsWith('/login') || raw.startsWith('/signup') || raw.startsWith('/broker/login') || raw.startsWith('/broker/signup')) return null;
     // Belt and braces: it must resolve to the same origin.
     try {
         const base = 'https://same-origin.invalid';

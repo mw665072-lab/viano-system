@@ -2,6 +2,7 @@
 import { Home, Building2, User, LogOut, Shield, Lock, LayoutDashboard, MessageSquare, Sparkles } from "lucide-react";
 import { useRouter, usePathname } from 'next/navigation';
 import { clearAuth, getStoredUserInfo } from '@/lib/api';
+import { useCapabilities } from '@/components/billing/capabilities';
 import { brokerAPI } from '@/lib/brokerages';
 import { ThemeToggle } from '@/common/theme/theme-toggle';
 import { useSmsConsent } from '@/common/sms-consent/sms-consent-provider';
@@ -20,9 +21,11 @@ export default function Sidebar({ onClose }: SidebarProps) {
   const [userRole, setUserRole] = useState('Real Estate Agent');
   const [userInitials, setUserInitials] = useState('CE');
   const [menuOpen, setMenuOpen] = useState(false);
+  const { fundingSource, brokerageName } = useCapabilities();
+  const [brokerAdmin, setBrokerAdmin] = useState(false);
   const [upgradeOpen, setUpgradeOpen] = useState(false);
 
-  // Text-alerts (TCPA SMS consent) — shared context so the sidebar and profile
+  // Text-alerts (TCPA SMS consent) â€” shared context so the sidebar and profile
   // toggles stay in lockstep in real time.
   const {
     consent: smsConsent,
@@ -47,7 +50,7 @@ export default function Sidebar({ onClose }: SidebarProps) {
   const [brokerMember, setBrokerMember] = useState(false);
   useEffect(() => {
     let active = true;
-    brokerAPI.me().then(result => { if (active) setBrokerMember(Boolean(result.membership)); }).catch(() => { if (active) setBrokerMember(false); });
+    brokerAPI.me().then(result => { if (active) { setBrokerMember(Boolean(result.membership)); setBrokerAdmin(Boolean(result.membership?.can_manage)); } }).catch(() => { if (active) { setBrokerMember(false); setBrokerAdmin(false); } });
     return () => { active = false; };
   }, [pathname]);
 
@@ -108,7 +111,7 @@ export default function Sidebar({ onClose }: SidebarProps) {
         />
       </div>
 
-      {/* Main Nav — scrolls independently so the footer stays visible on short screens */}
+      {/* Main Nav â€” scrolls independently so the footer stays visible on short screens */}
       <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 py-4">
         <nav className="space-y-1">
           {menuItems.map((item) => {
@@ -147,15 +150,16 @@ export default function Sidebar({ onClose }: SidebarProps) {
           })}
         </nav>
 
-        {/* Upgrade CTA — routes to the full plans page */}
+        {fundingSource === 'brokerage' && <p className="mt-4 px-2 text-xs text-gray-400">Paid access provided by {brokerageName}. Ask your administrator to adjust your allocation.</p>}
+        {/* Upgrade CTA â€” routes to the full plans page */}
         <div className="mt-8">
           <button
             type="button"
-            onClick={() => setUpgradeOpen(true)}
+            onClick={() => brokerAdmin ? router.push('/broker/plans') : fundingSource === 'brokerage' ? router.push('/profile') : setUpgradeOpen(true)}
             className="w-full flex items-center justify-center gap-2 rounded-xl px-4 py-3 bg-[#E8730A] hover:bg-[#d1670a] transition-colors text-sm font-semibold text-white"
           >
             <Sparkles size={18} className="flex-shrink-0" />
-            Upgrade Plan
+            {brokerAdmin ? 'Brokerage plans' : fundingSource === 'brokerage' ? 'Covered by brokerage' : 'Upgrade Plan'}
           </button>
         </div>
       </div>

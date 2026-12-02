@@ -218,7 +218,7 @@ export function UpgradeModal({ open, onClose, onChanged }: UpgradeModalProps) {
               {downgradeBlock
                 ? `Switch to ${downgradeBlock.planName}`
                 : confirmPreview
-                  ? `${confirmPreview.current_plan_name} → ${confirmPreview.plan_name}`
+                  ? `${confirmPreview.current_plan_name} â†’ ${confirmPreview.plan_name}`
                   : "Pick the plan that fits your portfolio. Change anytime."}
             </p>
           </div>
@@ -368,7 +368,7 @@ export function UpgradeModal({ open, onClose, onChanged }: UpgradeModalProps) {
                   {confirming ? (
                     <>
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      Confirming…
+                      Confirmingâ€¦
                     </>
                   ) : confirmPreview.amount_due > 0 ? (
                     "Confirm & pay"
@@ -380,6 +380,7 @@ export function UpgradeModal({ open, onClose, onChanged }: UpgradeModalProps) {
             </div>
           )}
 
+          {status?.funding_source === 'brokerage' && <p className="mb-4 rounded-lg border p-4">Your paid access is provided by {status.brokerage_name || 'your brokerage'}. Ask your administrator to adjust your allocation. Any existing individual subscription remains separate.</p>}
           {/* Plan list */}
           {!downgradeBlock && !confirmPreview && loading && (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -401,7 +402,7 @@ export function UpgradeModal({ open, onClose, onChanged }: UpgradeModalProps) {
             </div>
           )}
 
-          {!downgradeBlock && !confirmPreview && !loading && !loadError && plans && (
+          {!downgradeBlock && !confirmPreview && !loading && !loadError && plans && status?.funding_source !== 'brokerage' && (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {plans.map((plan) => {
                 const Icon = PLAN_ICONS[plan.slug] ?? Star
@@ -472,7 +473,7 @@ export function UpgradeModal({ open, onClose, onChanged }: UpgradeModalProps) {
                       {isActing ? (
                         <>
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          Loading…
+                          Loadingâ€¦
                         </>
                       ) : isCurrent ? (
                         "Current plan"

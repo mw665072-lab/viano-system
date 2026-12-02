@@ -7,13 +7,15 @@ import { capabilityAction } from '@/lib/verification-flow'
 import { PlanLimitNotice } from './plan-limit-notice'
 
 type Capabilities = Partial<Record<PaidFeature, FeatureCapability>>
-const Context = createContext({ capabilities: {} as Capabilities, loading: true, error: false, revision: 0, refresh: () => {} })
+const Context = createContext({ capabilities: {} as Capabilities, loading: true, error: false, revision: 0, fundingSource: 'individual', brokerageName: '', refresh: () => {} })
 
 /** Scoped to the authenticated layout; unknown access never exposes cached paid data. */
 export function CapabilitiesProvider({ children }: { children: ReactNode }) {
     const [capabilities, setCapabilities] = useState<Capabilities>({})
     const [loading, setLoading] = useState(true)
     const [error, setError] = useState(false)
+    const [fundingSource, setFundingSource] = useState('individual')
+    const [brokerageName, setBrokerageName] = useState('')
     const [revision, setRevision] = useState(0)
     const generation = useRef(0)
     const pathname = usePathname()
@@ -25,6 +27,8 @@ export function CapabilitiesProvider({ children }: { children: ReactNode }) {
         billingAPI.getStatus().then(result => {
             if (current !== generation.current) return
             setCapabilities(result.capabilities ?? {})
+            setFundingSource(result.funding_source ?? 'individual')
+            setBrokerageName(result.brokerage_name ?? '')
             setError(!result.capabilities)
             setRevision(value => value + 1)
         }).catch(() => {
@@ -67,7 +71,7 @@ export function CapabilitiesProvider({ children }: { children: ReactNode }) {
         return () => clearTimeout(timer)
     }, [capabilities, refresh])
 
-    return <Context.Provider value={{ capabilities, loading, error, revision, refresh }}>{children}</Context.Provider>
+    return <Context.Provider value={{ capabilities, loading, error, revision, fundingSource, brokerageName, refresh }}>{children}</Context.Provider>
 }
 
 export const useCapabilities = () => useContext(Context)

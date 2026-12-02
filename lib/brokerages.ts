@@ -14,7 +14,14 @@ export interface Removal { user_id: string; revision: number; properties: Broker
 
 const root = (id: string) => `/api/brokerages/${encodeURIComponent(id)}`
 const post = <T>(url: string, body: unknown = {}) => apiRequest<T>(url, { method: 'POST', body: JSON.stringify(body) })
+export interface BrokeragePlan { slug: string; name: string; monthly_price_cents: number; seats: number; properties: number }
+export interface BrokerageBilling { test_mode: boolean; plans: BrokeragePlan[]; subscription: null | { plan: string | null; status: string; active: boolean; mode: string; monthly_price_cents: number; current_period_end: string | null; cancel_at_period_end: boolean; revision: number }; quotes: { request_id: string; seats: number; properties: number; notes: string; status: string }[] }
 export const brokerAPI = {
+  billing: (id: string) => apiRequest<BrokerageBilling>(`${root(id)}/billing`),
+  activateTestPlan: (id: string, plan: string, expected_revision: number) => post<BrokerageBilling>(`${root(id)}/billing/test-activate`, { plan, expected_revision }),
+  cancelPlan: (id: string, expected_revision: number) => post<BrokerageBilling>(`${root(id)}/billing/cancel`, { expected_revision }),
+  requestQuote: (id: string, seats: number, properties: number, notes: string) => post<{ request_id: string; status: string }>(`${root(id)}/billing/quote`, { seats, properties, notes }),
+  register: (name: string) => post<{ membership: Membership }>('/api/brokerages/register', { name }),
   me: () => apiRequest<{ membership: Membership | null }>('/api/brokerages/me'),
   overview: (id: string) => apiRequest<Overview>(`${root(id)}/overview`),
   agents: (id: string, offset = 0) => apiRequest<{ items: Agent[]; invitations: Invitation[] }>(`${root(id)}/agents?offset=${offset}&limit=50`),
