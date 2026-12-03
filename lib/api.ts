@@ -1798,6 +1798,15 @@ export interface OutreachMonthResponse {
     new_update_count: number;       // added after this month's text was sent
     property_count: number;
     properties: OutreachPropertyRow[];
+    /** Chronological scheduled messages for the selected month, across properties. */
+    items?: OutreachMonthItem[];
+    /** Older pending work, kept separate from the selected month's timeline. */
+    overdue_items?: OutreachMonthItem[];
+}
+
+export interface OutreachMonthItem extends OutreachListItem {
+    property_id: string;
+    address: string;
 }
 
 export interface OutreachListItem {

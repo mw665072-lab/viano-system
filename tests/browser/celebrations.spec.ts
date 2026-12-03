@@ -44,54 +44,54 @@ async function setup(page: Page) {
   return state
 }
 
-test('link the same client across homes, personalize and plan without sending', async ({ page }, testInfo) => {
+async function automatic(page: Page) {
   const state = await setup(page)
+  const data = { fail: false, empty: false }
+  await page.route('**/api/outreach/reconnections', route => route.fulfill({
+    status: data.fail ? 500 : 200, contentType: 'application/json', body: JSON.stringify(data.fail ? { detail: 'Temporary failure' } : {
+      automatic: true, max_gap_months: 6, reviewed_calendar_year: 2027, fallback_enabled: true, coverage_over_cap: true, events_enabled: true,
+      items: data.empty ? [] : [{ item_id: 'm1', property_id: 'p1', homeowner: 'Jane', address: '1 Main St', title: 'National Dog Day', scheduled_on: '2027-08-26', deadline: '2027-09-01', source: 'celebration', matched_interest: 'Dogs', source_url: 'https://example.test/dog', annual_cap_exception: false }],
+    }),
+  }))
+  return { state, data }
+}
+
+test('automatic opportunities link into the monthly queue without creating messages', async ({ page }, testInfo) => {
+  const { state } = await automatic(page)
+  await page.goto('/messages/celebrations')
+  await expect(page.getByRole('heading', { name: 'Reconnection opportunities' })).toBeVisible()
+  await expect(page.getByRole('list', { name: 'Scheduled reconnections' })).toContainText('Matches Dogs')
+  await expect(page.getByRole('link', { name: 'View in Monthly Message Queue' })).toHaveAttribute('href', '/messages?month=2027-08&property=p1&item=m1')
+  await expect(page.getByRole('button', { name: 'Add to outreach queue' })).toHaveCount(0)
+  expect(state.writes).toHaveLength(0)
+  await page.screenshot({ path: testInfo.outputPath('reconnections-desktop.png'), fullPage: true })
+})
+
+test('same-client linking refreshes the schedule and works on mobile', async ({ page }, testInfo) => {
+  const { state } = await automatic(page)
+  await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/messages/celebrations')
   await page.getByText('Link properties for the same client', { exact: true }).click()
   await page.getByLabel('Client name', { exact: true }).fill('Jane')
   await page.getByLabel('Jane · 1 Main St', { exact: true }).check()
   await page.getByLabel('Jane · 2 Main St', { exact: true }).check()
   await page.getByRole('button', { name: 'Link selected properties' }).click()
-  await expect(page.getByRole('heading', { name: 'Jane · 2027' })).toBeVisible()
-  await page.screenshot({ path: testInfo.outputPath('celebrations-desktop.png'), fullPage: true })
-  await page.getByLabel('Personal message').fill('Happy National Dog Day! Moose still deserves the best seat.')
-  await page.getByRole('button', { name: 'Add to outreach queue' }).click()
-  await expect(page.getByRole('link', { name: 'Review message' })).toHaveAttribute('href', '/messages?month=2027-08&property=p1&item=m1')
-  expect(state.writes.map(w => w.path)).toEqual(['/api/celebrations/clients', '/api/celebrations/plans'])
+  await expect(page.getByText('All active properties are linked, or no properties are ready yet.')).toBeVisible()
+  expect(state.writes.map(w => w.path)).toEqual(['/api/celebrations/clients'])
   expect(state.writes[0].body.property_ids).toEqual(['p1', 'p2'])
-  expect(state.writes[1].body.node_id).toBe('pets.dogs')
-  expect(state.writes[1].body.text).toContain('best seat')
-})
-
-test('server limit preserves the personal message and displays the reason', async ({ page }) => {
-  const state = await setup(page); state.linked = true; state.conflict = true
-  await page.goto('/messages/celebrations')
-  await page.getByRole('combobox', { name: 'Client', exact: true }).selectOption('c1')
-  await page.getByLabel('Personal message').fill('Happy National Dog Day! Moose is the best.')
-  await page.getByRole('button', { name: 'Add to outreach queue' }).click()
-  await expect(page.getByRole('alert').filter({ hasText: 'Existing alerts already use the annual limit.' })).toBeVisible()
-  await expect(page.getByLabel('Personal message')).toHaveValue('Happy National Dog Day! Moose is the best.')
-  expect(state.plans).toHaveLength(0)
-})
-
-test('skip is revision guarded, retains history and works on mobile', async ({ page }, testInfo) => {
-  await page.setViewportSize({ width: 390, height: 844 })
-  const state = await setup(page); state.linked = true
-  await page.goto('/messages/celebrations')
-  await page.getByRole('combobox', { name: 'Client', exact: true }).selectOption('c1')
-  await page.getByRole('button', { name: 'Add to outreach queue' }).click()
-  state.conflict = true
-  await page.getByRole('button', { name: 'Skip occasion', exact: true }).click()
-  await expect(page.getByRole('alert').filter({ hasText: 'This celebration changed' })).toBeVisible()
-  state.conflict = false
-  await page.getByRole('button', { name: 'Skip occasion', exact: true }).click()
-  await expect(page.getByText('skipped', { exact: true })).toBeVisible()
-  expect(state.plans).toHaveLength(1)
-  expect(state.writes.at(-1)?.body).toMatchObject({ expected_revision: 1, skip: true })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
-  await page.screenshot({ path: testInfo.outputPath('celebrations-mobile.png'), fullPage: true })
+  await page.screenshot({ path: testInfo.outputPath('reconnections-mobile.png'), fullPage: true })
 })
 
+test('failed reads retry and an empty schedule is explained', async ({ page }) => {
+  const { data } = await automatic(page)
+  data.fail = true
+  await page.goto('/messages/celebrations')
+  await expect(page.getByRole('alert').filter({ hasText: 'Could not load reconnections' })).toBeVisible()
+  data.fail = false; data.empty = true
+  await page.getByRole('button', { name: 'Retry', exact: true }).click()
+  await expect(page.getByText('No additional reconnections are scheduled in the next 12 months.')).toBeVisible()
+})
 
 test('queue editor saves the reviewed wording and refreshes the card', async ({ page }) => {
   const state = await setup(page); state.linked = true
