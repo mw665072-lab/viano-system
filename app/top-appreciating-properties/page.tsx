@@ -299,23 +299,6 @@ function TopAppreciatingPropertiesPageContent() {
               </button>
             </div>
           )}
-
-          {/* Footer */}
-          <div className="mt-1 pt-1 border-t border-gray-100 dark:border-white/10">
-            <p
-              className="text-xs text-black dark:text-gray-400 flex items-center gap-1 leading-tight"
-              style={{ fontFamily: "Manrope, sans-serif" }}
-            >
-              Estimates provided by
-              <span className="inline-flex items-center gap-1 font-bold text-black dark:text-gray-200">
-                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none">
-                  <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="2" />
-                  <path d="M8 12l3 3 5-5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-                RentCast
-              </span>
-            </p>
-          </div>
         </>
       )}
     </div>

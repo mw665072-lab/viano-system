@@ -1,5 +1,7 @@
 "use client"
 import { VerificationPanel } from "@/components/manage-properties/verification-panel";
+import { formatAge, formatSystemType as formatSystemTypeLabel, getInspectionBadge, getLifecycleBadge, getProgressBarColor, getReviewBadge, lifecycleBadgeLabel } from '@/lib/system-status'
+import { SystemReviewNotes } from "./system-review-notes"
 import { OnboardingSummary } from "@/components/manage-properties/onboarding/summary";
 import { FeatureAccessNotice, useCapabilities } from "@/components/billing/capabilities";
 
@@ -79,38 +81,6 @@ function getSystemIcon(type: string) {
     if (t.includes('hvac') || t.includes('air')) return <Wind className="w-5 h-5 text-gray-700 dark:text-gray-300" />
     if (t.includes('roof')) return <Home className="w-5 h-5 text-gray-700 dark:text-gray-300" />
     return <Wrench className="w-5 h-5 text-gray-700 dark:text-gray-300" />
-}
-
-/** Format system age for display, e.g. "7 mo / 8 Yrs" or "6 / 10 Yrs" */
-function formatAge(currentAge: number | null, lifespanMax: number | string | null): string {
-    let agePart: string
-    if (currentAge == null) agePart = '?'
-    else if (currentAge < 1) agePart = `${Math.max(1, Math.round(currentAge * 12))} mo`
-    else agePart = `${Math.round(currentAge)}`
-    return `${agePart} / ${lifespanMax ?? '?'} Yrs`
-}
-
-/** Get status label and color based on percentage used */
-function getSystemStatus(percentageUsed: number | null): { label: string; bgColor: string; textColor: string; borderColor: string } {
-    const pct = percentageUsed ?? 0
-    if (pct < 50) {
-        return { label: 'Good', bgColor: 'bg-[#34C759]/15', textColor: 'text-[#006C1B] dark:text-[#34C759]', borderColor: 'border-transparent' }
-    } else if (pct < 75) {
-        return { label: 'Fair', bgColor: 'bg-amber-50 dark:bg-amber-500/15', textColor: 'text-amber-600 dark:text-amber-400', borderColor: 'border-amber-200' }
-    } else if (pct < 90) {
-        return { label: 'Warning', bgColor: 'bg-orange-50 dark:bg-orange-500/15', textColor: 'text-orange-600 dark:text-orange-400', borderColor: 'border-orange-200' }
-    } else {
-        return { label: 'Critical', bgColor: 'bg-red-50 dark:bg-red-500/15', textColor: 'text-red-600 dark:text-red-400', borderColor: 'border-red-200' }
-    }
-}
-
-/** Get progress bar color based on percentage used */
-function getProgressBarColor(percentageUsed: number | null): string {
-    const pct = percentageUsed ?? 0
-    if (pct < 50) return 'bg-emerald-500'
-    if (pct < 75) return 'bg-amber-400'
-    if (pct < 90) return 'bg-orange-500'
-    return 'bg-red-500'
 }
 
 export function PropertyDetailPanel({
@@ -390,12 +360,7 @@ export function PropertyDetailPanel({
         refreshSystems()
     }
 
-    const formatSystemType = (type: string) => {
-        return type
-            .split('_')
-            .map(w => w.charAt(0).toUpperCase() + w.slice(1))
-            .join(' ')
-    }
+    const formatSystemType = formatSystemTypeLabel
 
     const tierBreakdown = {
         high: messages.filter(m => getEffectivePriority(m) === 1 || getEffectivePriority(m) === 2).length,
@@ -677,8 +642,14 @@ export function PropertyDetailPanel({
                                     const progressPercent = system.percentage_used != null
                                         ? Math.min(100, Math.max(0, system.percentage_used))
                                         : 0
-                                    const status = getSystemStatus(system.percentage_used)
+                                    const status = getLifecycleBadge(system)
+                                    const inspection = getInspectionBadge(system)
+                                    const review = getReviewBadge(system)
+                                    const reviewTitle = (system.review_flags ?? []).map(f => f.message).join("\n")
                                     const barColor = getProgressBarColor(system.percentage_used)
+                                    const lifecycleTitle = system.effective_lifecycle_source === 'inspector_estimate'
+                                        ? "Remaining life from the inspector's dated estimate"
+                                        : "Age compared with Viano's configured lifespan"
 
                                     return (
                                         <div
@@ -702,10 +673,20 @@ export function PropertyDetailPanel({
                                                     )}
                                                 </div>
 
-                                                {/* Dynamic Status Badge */}
-                                                <span className={`text-xs font-medium px-3 py-1.5 rounded-lg ${status.bgColor} ${status.textColor} flex-shrink-0`}>
-                                                    {status.label}
+                                                {/* Lifecycle (age vs lifespan rule) and inspection (report) are separate badges */}
+                                                <span title={lifecycleTitle} className={`text-xs font-medium px-3 py-1.5 rounded-lg ${status.bgColor} ${status.textColor} flex-shrink-0`}>
+                                                    {lifecycleBadgeLabel(status)}
                                                 </span>
+                                                {inspection && (
+                                                    <span title="Condition recorded in the inspection report on its date" className={`text-xs font-medium px-3 py-1.5 rounded-lg ${inspection.bgColor} ${inspection.textColor} flex-shrink-0`}>
+                                                        {inspection.label}
+                                                    </span>
+                                                )}
+                                                {review && (
+                                                    <span title={reviewTitle} className={`text-xs font-medium px-3 py-1.5 rounded-lg ${review.bgColor} ${review.textColor} flex-shrink-0`}>
+                                                        {review.label}
+                                                    </span>
+                                                )}
 
                                                 {/* Progress / Age Unknown */}
                                                 <div className="flex-1 min-w-0">
@@ -780,10 +761,24 @@ export function PropertyDetailPanel({
                                                             <span className="inline-block mt-1 max-w-full truncate text-xs text-gray-600 dark:text-gray-300 bg-white dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-md px-2 py-0.5">{system.brand}</span>
                                                         )}
                                                     </div>
-                                                    <span className={`text-xs font-medium px-3 py-1.5 rounded-lg ${status.bgColor} ${status.textColor} flex-shrink-0`}>
-                                                        {status.label}
+                                                    <span title={lifecycleTitle} className={`text-xs font-medium px-3 py-1.5 rounded-lg ${status.bgColor} ${status.textColor} flex-shrink-0`}>
+                                                        {lifecycleBadgeLabel(status)}
                                                     </span>
                                                 </div>
+                                                {(inspection || review) && (
+                                                    <div className="flex flex-wrap gap-2">
+                                                        {inspection && (
+                                                            <span title="Condition recorded in the inspection report on its date" className={`text-xs font-medium px-3 py-1.5 rounded-lg ${inspection.bgColor} ${inspection.textColor}`}>
+                                                                {inspection.label}
+                                                            </span>
+                                                        )}
+                                                        {review && (
+                                                            <span title={reviewTitle} className={`text-xs font-medium px-3 py-1.5 rounded-lg ${review.bgColor} ${review.textColor}`}>
+                                                                {review.label}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                )}
 
                                                 {/* Row 2: Progress / Age Unknown */}
                                                 <div>
@@ -842,6 +837,7 @@ export function PropertyDetailPanel({
                                                 </div>
                                                 )}
                                             </div>
+                                            <SystemReviewNotes system={system} />
                                         </div>
                                     )
                                 })}

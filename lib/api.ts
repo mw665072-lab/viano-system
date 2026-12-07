@@ -867,6 +867,16 @@ export const systemsAPI = {
         }),
 
     /**
+     * Accept, select (one of the conflicting readings) or reject the inspector's
+     * remaining-life estimate. Pending alerts are re-planned in place.
+     */
+    reviewRemainingLife: (propertyId: string, systemId: string, data: RemainingLifeReviewRequest) =>
+        apiRequest<RemainingLifeReviewResponse>(`/api/property/my-properties/${propertyId}/systems/${systemId}/remaining-life`, {
+            method: 'POST',
+            body: JSON.stringify(data),
+        }),
+
+    /**
      * Get replacement history for a system
      */
     getReplacementHistory: (propertyId: string, systemId: string) =>
@@ -1494,6 +1504,72 @@ export interface SystemResponse {
     revision?: number;
     /** inspection | manual | permit_auto | realtor_confirmed */
     age_source?: string | null;
+    /**
+     * From the effective lifecycle (an applicable inspector remaining-life estimate, else age vs the
+     * Viano lifespan): remaining_life_unknown | no_lifespan_rule | within_lifespan | budgeting | critical
+     */
+    lifecycle_status?: string;
+    /** As recorded by the inspection report on its date (separate from lifecycle). */
+    inspection_condition?: 'satisfactory' | 'marginal' | 'unsatisfactory' | 'deficient' | 'not_assessed' | 'unknown' | null;
+    inspection_status?: 'inspected' | 'not_inspected' | 'not_present' | 'unknown' | null;
+    /** reported | manufacture_date | installation_date | last_updated_year | range_only | unknown */
+    age_basis?: string | null;
+    extraction_details?: Record<string, unknown> | null;
+    /** The inspector's remaining-useful-life estimate, as of the inspection date. */
+    inspector_remaining_life_years?: number | null;
+    inspector_remaining_life_as_of?: string | null;
+    /** That estimate projected to today (estimate minus years elapsed). */
+    inspector_remaining_life_now?: number | null;
+    /** The estimate as printed, e.g. "5 yrs", "5-7 years", "near end of life". */
+    inspector_remaining_life_text?: string | null;
+    /** exact | approximate | range | qualitative */
+    inspector_remaining_life_precision?: string | null;
+    /** [low, high] for a range ("5-7 years"); alerts use the lower bound. */
+    inspector_remaining_life_range?: number[] | null;
+    /** A statement with no number ("near end of life"); never scheduled on. */
+    inspector_remaining_life_qualitative?: string | null;
+    /** extracted | verified | accepted | model_verified | conflict | rejected | superseded_by_replacement */
+    remaining_life_verification_status?: string | null;
+    /** "inspection_report" when the report gave this system a remaining life. */
+    remaining_life_source?: string | null;
+    /** Configured lifespan minus current age; separate from the inspector's estimate. */
+    lifecycle_remaining_years?: number | null;
+    configured_lifespan_years?: number | null;
+    /** What drives tier and alerts: verified_replacement | inspector_estimate | configured_lifespan | remaining_life_unknown | no_lifespan_rule */
+    effective_lifecycle_source?: string | null;
+    /** Remaining life today under the effective source. */
+    effective_remaining_life_years?: number | null;
+    /** Planning dates (YYYY-MM-DD), not failure predictions. */
+    estimated_lifecycle_end_date?: string | null;
+    tier1_date?: string | null;
+    tier2_date?: string | null;
+    inspector_estimate_applied?: boolean;
+    /** Why a stated estimate does not drive alerts: rejected | superseded_by_replacement | newer_age_anchor | qualitative_only ... */
+    inspector_estimate_ignored_reason?: string | null;
+    installation_year_verified?: boolean;
+    /** True once replaced or reset after the inspection: the report no longer describes it. */
+    inspection_superseded?: boolean;
+    review_flags?: { code: string; severity: 'high' | 'medium' | 'low'; message: string }[];
+    needs_review?: boolean;
+}
+
+/** Accept the inspector's remaining life, select one of its conflicting readings, or reject it. */
+export interface RemainingLifeReviewRequest {
+    action: 'accept' | 'select' | 'reject';
+    /** Required for "select": one of the stated readings, in years. */
+    years?: number;
+    expected_revision?: number;
+}
+
+export interface RemainingLifeReviewResponse {
+    success: boolean;
+    system_id: string;
+    revision: number;
+    remaining_useful_life: Record<string, unknown>;
+    effective_lifecycle: Record<string, unknown>;
+    alert_tier: string | null;
+    new_alert_count: number;
+    process_id: string | null;
 }
 
 export interface ResetSystemRequest {

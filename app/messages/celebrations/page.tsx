@@ -29,7 +29,7 @@ export default function CelebrationsPage() {
   }
   return <main className="h-full overflow-y-auto bg-[#F8F9FB] dark:bg-[#0f0f0f] p-4 sm:p-7 text-[#0C1D38] dark:text-gray-100">
     <div className="max-w-5xl mx-auto space-y-6">
-      <Link className="text-sm underline" href="/messages">Back to Monthly Message Queue</Link>
+      <Link className="text-sm underline lg:hidden" href="/messages">Back to Monthly Message Queue</Link>
       <header><p className="text-sm font-medium text-orange-600">Celebration Calendar &amp; Live Events</p>
         <h1 className="mt-2 text-2xl font-semibold">Reconnection opportunities</h1>
         <p className="mt-2 text-gray-600 dark:text-gray-300">When a client has a gap longer than six months, a relevant celebration or local event can provide a reason to reconnect.</p>
