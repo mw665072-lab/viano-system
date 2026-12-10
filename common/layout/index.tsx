@@ -1,8 +1,8 @@
 "use client";
 import { CapabilitiesProvider } from "@/components/billing/capabilities";
 import { getCurrentUserId } from "@/lib/api";
-import { usePathname, useRouter } from "next/navigation";
-import { type ReactNode, useState, useEffect } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { type ReactNode, Suspense, useState, useEffect } from "react";
 import Navbar from "../navbar";
 import Sidebar from "../sidebar";
 import { PageHeader } from "../header";
@@ -11,6 +11,19 @@ import { getStoredUserInfo, isAuthenticated, loginUrlFor } from "@/lib/api";
 
 interface LayoutProps {
     children: ReactNode;
+}
+
+/** A saved draft (?draft=) is the review step, so the shared header names it and returns to the drafts list. */
+function AddPropertyHeader({ onToggleSidebar }: { onToggleSidebar: () => void }) {
+    const draft = useSearchParams().get("draft");
+    return (
+        <PageHeader
+            title={draft ? "Review Property" : "Add Property"}
+            showBack={true}
+            backHref={draft ? "/manage-properties?status=Draft" : "/manage-properties"}
+            onToggleSidebar={onToggleSidebar}
+        />
+    );
 }
 
 const Layout = ({ children }: LayoutProps) => {
@@ -100,12 +113,9 @@ const Layout = ({ children }: LayoutProps) => {
                             onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)}
                         />
                     ) : pathname === "/manage-properties/add-properties" ? (
-                        <PageHeader
-                            title="Add Property"
-                            showBack={true}
-                            backHref="/manage-properties"
-                            onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)}
-                        />
+                        <Suspense fallback={<PageHeader title="Add Property" showBack={true} backHref="/manage-properties" onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)} />}>
+                            <AddPropertyHeader onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)} />
+                        </Suspense>
                     ) : pathname === "/messages" ? (
                         <PageHeader
                             title="Messages"

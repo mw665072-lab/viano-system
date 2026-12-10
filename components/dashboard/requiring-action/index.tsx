@@ -35,6 +35,7 @@ function getSystemLabel(systemType: string) {
     roof_shingle: "Roof",
     roof_tile: "Roof",
     roof_metal: "Roof",
+    roof_flat: "Roof",
     water_heater: "Water Heater",
     hvac: "HVAC",
     ac: "A/C",
