@@ -1,10 +1,11 @@
 "use client"
 
-import React, { useState, useEffect, useCallback } from "react"
+import React, { useState, useCallback } from "react"
 import { X, ChevronRight, AlertTriangle, AlertCircle, ArrowRight, Loader2, CheckCircle2 } from "lucide-react"
 import Link from "next/link"
 import Image from "next/image"
 import { propertyAPI, RequiringActionProperty, FlaggedSystem } from "@/lib/api"
+import { errorMessage, useRequiringAction } from "@/lib/dashboard-data"
 import { Skeleton } from "@/components/ui/skeleton"
 
 // Determine tag color based on alert_tier and percentage_used
@@ -72,34 +73,19 @@ function flattenFlaggedItems(data: RequiringActionProperty[]) {
 }
 
 export function RequiringActionPanel() {
-  const [data, setData] = useState<RequiringActionProperty[]>([])
-  const [isLoading, setIsLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const request = useRequiringAction()
+  const data = request.data ?? []
+  const isLoading = request.isLoading
+  const error = request.error ? errorMessage(request.error) : null
+  const { mutate } = request
   const [dismissingId, setDismissingId] = useState<string | null>(null)
-
-  const fetchData = useCallback(async () => {
-    try {
-      const result = await propertyAPI.getRequiringAction()
-      setData(result)
-      setError(null)
-    } catch (err) {
-      console.error("RequiringAction fetch error:", err)
-      setError(err instanceof Error ? err.message : "Failed to load")
-    } finally {
-      setIsLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    fetchData()
-  }, [fetchData])
 
   const handleDismiss = useCallback(async (systemId: string) => {
     setDismissingId(systemId)
     try {
       await propertyAPI.dismissSystem(systemId)
-      // Remove the dismissed system from local state
-      setData((prev) =>
+      // Remove the dismissed system everywhere this list is shown
+      mutate((prev = []) =>
         prev
           .map((property) => ({
             ...property,
@@ -114,7 +100,7 @@ export function RequiringActionPanel() {
     } finally {
       setDismissingId(null)
     }
-  }, [])
+  }, [mutate])
 
   const items = flattenFlaggedItems(data)
   const displayItems = items.slice(0, 5)
@@ -127,7 +113,7 @@ export function RequiringActionPanel() {
         <div className="flex items-center gap-3">
           <AlertCircle className="w-5 h-5 md:w-6 md:h-6 text-[#BB0000] flex-shrink-0" />
           <h2
-            className="text-sm md:text-base font-bold uppercase tracking-wide text-[#6E6355]"
+            className="text-sm md:text-base font-bold uppercase tracking-wide text-[#6E6355] dark:text-gray-300"
             style={{ fontFamily: "Manrope, sans-serif" }}
           >
             Properties Requiring Attention
@@ -145,36 +131,29 @@ export function RequiringActionPanel() {
 
       {/* Loading State — Desktop */}
       {isLoading && (
-        <div className="hidden md:flex md:flex-col">
+        <div className="hidden md:flex md:flex-col @container">
           {Array.from({ length: 5 }).map((_, index) => (
             <div
               key={index}
-              className={`grid grid-cols-[52px_1fr_120px_1fr_28px] items-center gap-4 py-[10px] ${
+              className={`flex items-start @2xl:items-center gap-3 @2xl:gap-4 py-[10px] ${
                 index < 4 ? "border-b border-[#E8ECF0] dark:border-white/10" : ""
               } px-2 -mx-2`}
             >
-              {/* Property Image */}
-              <Skeleton className="w-[52px] h-[52px] rounded-xl" />
-
-              {/* Address + Location */}
-              <div className="min-w-0 flex flex-col gap-1.5">
-                <Skeleton className="h-4 w-3/4 rounded" />
-                <Skeleton className="h-3 w-1/2 rounded" />
+              <Skeleton className="w-[52px] h-[52px] rounded-xl flex-none" />
+              <div className="flex-1 min-w-0 flex flex-col gap-2 @2xl:flex-row @2xl:items-center @2xl:gap-4">
+                <div className="min-w-0 @2xl:flex-1 flex flex-col gap-1.5">
+                  <Skeleton className="h-4 w-3/4 rounded" />
+                  <Skeleton className="h-3 w-1/2 rounded" />
+                </div>
+                <div className="min-w-0 @2xl:flex-1 flex items-center gap-2 @2xl:gap-4">
+                  <Skeleton className="h-6 w-20 rounded-full flex-none" />
+                  <div className="flex-1 min-w-0 flex flex-col gap-1.5">
+                    <Skeleton className="h-4 w-3/4 rounded" />
+                    <Skeleton className="h-3 w-1/2 rounded" />
+                  </div>
+                </div>
               </div>
-
-              {/* System Tag */}
-              <div className="w-[120px] flex items-center justify-center">
-                <Skeleton className="h-6 w-20 rounded-full" />
-              </div>
-
-              {/* Action Label + Timeframe */}
-              <div className="min-w-0 flex flex-col gap-1.5">
-                <Skeleton className="h-4 w-3/4 rounded" />
-                <Skeleton className="h-3 w-1/2 rounded" />
-              </div>
-
-              {/* Dismiss */}
-              <Skeleton className="w-7 h-7 rounded-full" />
+              <Skeleton className="w-7 h-7 rounded-full flex-none" />
             </div>
           ))}
         </div>
@@ -239,79 +218,91 @@ export function RequiringActionPanel() {
         </div>
       )}
 
-      {/* List — Desktop */}
+      {/* List — Desktop. Sized by the card (container query), not the window: the badge and alert
+          sit under the address until the card is wide enough for one row. */}
       {!isLoading && items.length > 0 && (
-        <div className="hidden md:flex md:flex-col">
+        <div className="hidden md:flex md:flex-col @container">
           {displayItems.map(({ property, system }, index) => {
             const tagStyle = getTagStyle(system.alert_tier, system.percentage_used)
             const tagLabel = getSystemLabel(system.system_type)
             const isDismissing = dismissingId === system.system_id
+            const address = property.address || property.property_name
 
             return (
               <div
                 key={system.system_id}
-                className={`group grid grid-cols-[52px_1fr_120px_1fr_28px] items-center gap-4 py-[10px] ${
+                className={`group flex items-start @2xl:items-center gap-3 @2xl:gap-4 py-[10px] ${
                   index < displayItems.length - 1 ? "border-b border-[#E8ECF0] dark:border-white/10" : ""
                 } hover:bg-orange-50 dark:hover:bg-white/5 transition-colors px-2 -mx-2 rounded-lg`}
               >
                 {/* Property Image */}
-                <div className="relative w-[52px] h-[52px] flex-shrink-0 rounded-xl overflow-hidden bg-gray-200 dark:bg-white/10">
+                <div className="relative w-[52px] h-[52px] flex-none rounded-xl overflow-hidden bg-gray-200 dark:bg-white/10">
                   <Image
                     src="/property-default-v2.png"
                     alt={property.property_name}
                     fill
+                    sizes="52px"
                     className="object-cover"
                   />
                 </div>
 
-                {/* Address + Location */}
-                <div className="min-w-0">
-                  <h3
-                    className="text-sm font-bold text-[#0C1D38] dark:text-white truncate"
-                    style={{ fontFamily: "Manrope, sans-serif" }}
-                  >
-                    {property.address || property.property_name}
-                  </h3>
-                  <p
-                    className="text-xs text-gray-400 mt-0.5 truncate"
-                    style={{ fontFamily: "Manrope, sans-serif" }}
-                  >
-                    {property.location}
-                  </p>
-                </div>
+                <div className="flex-1 min-w-0 flex flex-col gap-1.5 @2xl:flex-row @2xl:items-center @2xl:gap-4">
+                  {/* Address + Location */}
+                  <div className="min-w-0 @2xl:flex-1">
+                    <h3
+                      className="text-sm font-bold text-[#0C1D38] dark:text-white line-clamp-2 break-words"
+                      style={{ fontFamily: "Manrope, sans-serif" }}
+                      title={address}
+                    >
+                      {address}
+                    </h3>
+                    <p
+                      className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 truncate"
+                      style={{ fontFamily: "Manrope, sans-serif" }}
+                      title={property.location}
+                    >
+                      {property.location}
+                    </p>
+                  </div>
 
-                {/* Colored System Tag — fixed 120px width */}
-                <div className="w-[120px] flex items-center justify-center">
-                  <span
-                    className={`inline-flex items-center px-3 py-1 text-[11px] font-bold rounded-full border ${tagStyle.bg} ${tagStyle.text} ${tagStyle.border} whitespace-nowrap`}
-                    style={{ fontFamily: "Manrope, sans-serif" }}
-                  >
-                    {tagLabel}
-                  </span>
-                </div>
+                  <div className="min-w-0 @2xl:flex-1 flex items-start @2xl:items-center gap-2 @2xl:gap-4">
+                    {/* Colored System Tag */}
+                    <div className="flex-none @2xl:w-[120px] flex items-center @2xl:justify-center">
+                      <span
+                        className={`inline-flex items-center px-3 py-1 text-[11px] font-bold rounded-full border ${tagStyle.bg} ${tagStyle.text} ${tagStyle.border} whitespace-nowrap`}
+                        style={{ fontFamily: "Manrope, sans-serif" }}
+                      >
+                        {tagLabel}
+                      </span>
+                    </div>
 
-                {/* Action Label + Timeframe */}
-                <div className="min-w-0">
-                  <p
-                    className="text-sm font-semibold text-[#0C1D38] dark:text-white truncate"
-                    style={{ fontFamily: "Manrope, sans-serif" }}
-                  >
-                    {system.action_label}
-                  </p>
-                  <p
-                    className="text-xs text-gray-400 mt-0.5 truncate"
-                    style={{ fontFamily: "Manrope, sans-serif" }}
-                  >
-                    {system.timeframe}
-                  </p>
+                    {/* Action Label + Timeframe */}
+                    <div className="flex-1 min-w-0">
+                      <p
+                        className="text-sm font-semibold text-[#0C1D38] dark:text-white line-clamp-2 break-words"
+                        style={{ fontFamily: "Manrope, sans-serif" }}
+                        title={system.action_label}
+                      >
+                        {system.action_label}
+                      </p>
+                      <p
+                        className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 truncate"
+                        style={{ fontFamily: "Manrope, sans-serif" }}
+                        title={system.timeframe}
+                      >
+                        {system.timeframe}
+                      </p>
+                    </div>
+                  </div>
                 </div>
 
                 {/* Dismiss Button */}
                 <button
                   onClick={() => handleDismiss(system.system_id)}
                   disabled={isDismissing}
-                  className="w-7 h-7 flex items-center justify-center rounded-full hover:bg-gray-200 text-gray-400 hover:text-gray-600 transition-colors flex-shrink-0 disabled:opacity-50"
+                  className="w-7 h-7 flex items-center justify-center rounded-full hover:bg-gray-200 dark:hover:bg-white/10 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors flex-none disabled:opacity-50"
                   title="Dismiss"
+                  aria-label={`Dismiss ${tagLabel} alert for ${address}`}
                 >
                   {isDismissing ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -346,6 +337,7 @@ export function RequiringActionPanel() {
                       src="/property-default-v2.png"
                       alt={property.property_name}
                       fill
+                      sizes="48px"
                       className="object-cover"
                     />
                   </div>

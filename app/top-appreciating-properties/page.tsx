@@ -1,41 +1,55 @@
 "use client"
-import { FeatureGate } from "@/components/billing/capabilities"
+import {
+  deniedCapability,
+  FeatureAccessNotice,
+  isAccessDenied,
+  LockedFeatureNotice,
+  shouldRequestPaidData,
+  useCapabilities,
+  useFeatureAccess,
+} from "@/components/billing/capabilities"
 
-import React, { useState, useEffect, useCallback } from "react"
+import React, { useState } from "react"
 import { TrendingUp } from "lucide-react"
 import Image from "next/image"
-import { propertyAPI, PropertyOpportunityItem } from "@/lib/api"
+import type { PropertyOpportunitiesResponse, PropertyOpportunityItem } from "@/lib/api"
+import { errorMessage, useOpportunities } from "@/lib/dashboard-data"
+import type { SharedRequest } from "@/lib/shared-request"
 import { Skeleton } from "@/components/ui/skeleton"
 
 const ITEMS_PER_PAGE = 15
 
 export default function TopAppreciatingPropertiesPage() {
-  return <FeatureGate feature="property_valuation"><TopAppreciatingPropertiesPageContent /></FeatureGate>
+  const access = useFeatureAccess("property_valuation")
+  const { refresh: refreshAccess } = useCapabilities()
+  // Started alongside the access check, not after it.
+  const request = useOpportunities(shouldRequestPaidData(access))
+
+  if (access === "locked" || access === "unavailable") return <FeatureAccessNotice feature="property_valuation" />
+  if (isAccessDenied(request.error)) {
+    return (
+      <LockedFeatureNotice
+        capability={deniedCapability("property_valuation", request.error)}
+        onPlanChanged={() => { refreshAccess(); void request.refresh() }}
+      />
+    )
+  }
+  // While access is unknown (first visit only) the page shows the same skeleton as loading data.
+  return <TopAppreciatingPropertiesPageContent request={request} accessPending={access === "unknown"} />
 }
 
-function TopAppreciatingPropertiesPageContent() {
-  const [properties, setProperties] = useState<PropertyOpportunityItem[]>([])
-  const [isLoading, setIsLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+function TopAppreciatingPropertiesPageContent({
+  request,
+  accessPending,
+}: {
+  request: SharedRequest<PropertyOpportunitiesResponse>
+  accessPending: boolean
+}) {
+  const properties: PropertyOpportunityItem[] = request.data?.properties ?? []
+  const isLoading = accessPending || request.isLoading
+  const error = request.error ? errorMessage(request.error) : null
+  const fetchData = () => { void request.refresh() }
   const [currentPage, setCurrentPage] = useState(1)
-
-  const fetchData = useCallback(async () => {
-    try {
-      setIsLoading(true)
-      const result = await propertyAPI.getOpportunities()
-      setProperties(result.properties)
-      setError(null)
-    } catch (err) {
-      console.error("Equity opportunities fetch error:", err)
-      setError(err instanceof Error ? err.message : "Failed to load")
-    } finally {
-      setIsLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    fetchData()
-  }, [fetchData])
 
   const totalPages = Math.ceil(properties.length / ITEMS_PER_PAGE)
   const startIndex = (currentPage - 1) * ITEMS_PER_PAGE
@@ -48,17 +62,18 @@ function TopAppreciatingPropertiesPageContent() {
   }
 
   return (
-    <div className="w-full">
+    <div className="w-full" aria-busy={isLoading}>
+      {isLoading && <span role="status" className="sr-only">Loading top appreciating properties</span>}
       {/* Single clean title with count badge */}
       <div className="flex items-center gap-3 mb-6">
-        <h1
-          className="text-xl md:text-2xl font-bold text-[#0C1D38] dark:text-white"
+        <h2
+          className="text-xl md:text-2xl font-bold text-[#0C1D38] dark:text-white lg:sr-only"
           style={{ fontFamily: "Manrope, sans-serif" }}
         >
           Top Appreciating Properties
-        </h1>
-        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-gray-100 dark:bg-white/10 text-gray-500 dark:text-gray-400">
-          {properties.length}
+        </h2>
+        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-gray-100 dark:bg-white/10 text-gray-600 dark:text-gray-300">
+          {isLoading ? "…" : `${properties.length} ${properties.length === 1 ? "property" : "properties"}`}
         </span>
       </div>
 
@@ -168,6 +183,7 @@ function TopAppreciatingPropertiesPageContent() {
                     src="/property-default-v2.png"
                     alt={property.address}
                     fill
+                    sizes="56px"
                     className="object-cover"
                   />
                 </div>
@@ -229,6 +245,7 @@ function TopAppreciatingPropertiesPageContent() {
                       src="/property-default-v2.png"
                       alt={property.address}
                       fill
+                      sizes="56px"
                       className="object-cover"
                     />
                   </div>

@@ -73,7 +73,7 @@ function MessagesQueue() {
     const item = propertyReq.data?.items.find((i) => i.item_id === itemId)
       ?? monthReq.data?.items?.find((i) => i.item_id === itemId)
       ?? monthReq.data?.overdue_items?.find((i) => i.item_id === itemId)
-    return item ? { overdue: item.overdue, isNew: item.new } : undefined
+    return item ? { overdue: item.overdue, isNew: item.new, verificationBasis: item.verification?.basis ?? null } : undefined
   }, [propertyReq.data, monthReq.data, itemId])
 
   const detailOpen = !!propertyId
@@ -96,8 +96,8 @@ function MessagesQueue() {
     <div className="h-full flex flex-col bg-[#F8F9FB] dark:bg-[#0f0f0f]">
       <div className="px-5 pt-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex gap-2" aria-label="Queue view">
-          <button type="button" aria-pressed={view === "timeline"} onClick={() => setView("timeline")} className="rounded-lg border px-3 py-2 text-sm font-semibold aria-pressed:bg-orange-50 aria-pressed:text-orange-700 dark:aria-pressed:bg-orange-950">By date</button>
-          <button type="button" aria-pressed={view === "properties"} onClick={() => setView("properties")} className="rounded-lg border px-3 py-2 text-sm font-semibold aria-pressed:bg-orange-50 aria-pressed:text-orange-700 dark:aria-pressed:bg-orange-950">By property</button>
+          <button type="button" aria-pressed={view === "timeline"} onClick={() => setView("timeline")} className="rounded-lg border px-3 py-2 text-sm font-semibold border-gray-200 dark:border-white/15 text-gray-700 dark:text-gray-200 aria-pressed:border-orange-300 aria-pressed:bg-orange-50 aria-pressed:text-orange-800 dark:aria-pressed:border-orange-400/50 dark:aria-pressed:bg-orange-500/15 dark:aria-pressed:text-orange-200">By date</button>
+          <button type="button" aria-pressed={view === "properties"} onClick={() => setView("properties")} className="rounded-lg border px-3 py-2 text-sm font-semibold border-gray-200 dark:border-white/15 text-gray-700 dark:text-gray-200 aria-pressed:border-orange-300 aria-pressed:bg-orange-50 aria-pressed:text-orange-800 dark:aria-pressed:border-orange-400/50 dark:aria-pressed:bg-orange-500/15 dark:aria-pressed:text-orange-200">By property</button>
         </div>
         <Link className="text-sm font-semibold text-orange-600 underline" href="/messages/celebrations">Reconnection opportunities</Link></div>
       <div className="flex flex-1 overflow-hidden gap-4 p-4">

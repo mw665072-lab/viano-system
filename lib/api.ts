@@ -2473,6 +2473,22 @@ export async function flushPendingSmsConsent(loggedInEmail: string): Promise<voi
     }
 }
 
+/** Session cache of the sidebar's brokerage lookup (see getBrokerContext in lib/brokerages). */
+export const BROKER_CONTEXT_STORAGE_KEY = 'viano:broker-context';
+
+/** The last known feature access (see CapabilitiesProvider), saved so a page load can show it at once. */
+export const CAPABILITIES_STORAGE_KEY = 'viano:capabilities';
+
+/**
+ * Run on sign-out (clearAuth), e.g. to drop cached per-user reads. Registered by the modules that
+ * keep such caches, so this file needs no runtime imports.
+ */
+const authClearedListeners = new Set<() => void>();
+export function onAuthCleared(listener: () => void): () => void {
+    authClearedListeners.add(listener);
+    return () => { authClearedListeners.delete(listener); };
+}
+
 /**
  * Get current user ID from localStorage
  */
@@ -2502,6 +2518,9 @@ export function getAuthToken(): string | null {
  */
 export function clearAuth(): void {
     if (typeof window === 'undefined') return;
+    authClearedListeners.forEach(listener => listener());
+    try { sessionStorage.removeItem(BROKER_CONTEXT_STORAGE_KEY); } catch { /* storage unavailable */ }
+    try { localStorage.removeItem(CAPABILITIES_STORAGE_KEY); } catch { /* storage unavailable */ }
     localStorage.removeItem('userId');
     localStorage.removeItem('userEmail');
     localStorage.removeItem('userName');
@@ -2514,6 +2533,11 @@ export function clearAuth(): void {
  */
 export function saveAuth(loginResponse: LoginResponse): void {
     if (typeof window === 'undefined') return;
+    // A different account: never start from the previous user's saved access or brokerage lookup.
+    if (localStorage.getItem('userId') !== loginResponse.user_id) {
+        try { localStorage.removeItem(CAPABILITIES_STORAGE_KEY); } catch { /* storage unavailable */ }
+        try { sessionStorage.removeItem(BROKER_CONTEXT_STORAGE_KEY); } catch { /* storage unavailable */ }
+    }
     localStorage.setItem('userId', loginResponse.user_id);
     localStorage.setItem('userEmail', loginResponse.email);
     localStorage.setItem('userName', `${loginResponse.first_name} ${loginResponse.last_name}`);

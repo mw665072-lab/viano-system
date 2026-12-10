@@ -1,9 +1,10 @@
 "use client"
 
-import React, { useState, useEffect, useCallback } from "react"
+import React, { useState, useCallback } from "react"
 import { X, AlertTriangle, Loader2, CheckCircle2 } from "lucide-react"
 import Image from "next/image"
 import { propertyAPI, RequiringActionProperty, FlaggedSystem } from "@/lib/api"
+import { errorMessage, useRequiringAction } from "@/lib/dashboard-data"
 import { Skeleton } from "@/components/ui/skeleton"
 
 const ITEMS_PER_PAGE = 15
@@ -62,34 +63,19 @@ function flattenFlaggedItems(data: RequiringActionProperty[]) {
 }
 
 export default function RequiringActionPage() {
-  const [data, setData] = useState<RequiringActionProperty[]>([])
-  const [isLoading, setIsLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const request = useRequiringAction()
+  const data = request.data ?? []
+  const isLoading = request.isLoading
+  const error = request.error ? errorMessage(request.error) : null
+  const { mutate } = request
   const [dismissingId, setDismissingId] = useState<string | null>(null)
   const [currentPage, setCurrentPage] = useState(1)
-
-  const fetchData = useCallback(async () => {
-    try {
-      const result = await propertyAPI.getRequiringAction()
-      setData(result)
-      setError(null)
-    } catch (err) {
-      console.error("RequiringAction fetch error:", err)
-      setError(err instanceof Error ? err.message : "Failed to load")
-    } finally {
-      setIsLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    fetchData()
-  }, [fetchData])
 
   const handleDismiss = useCallback(async (systemId: string) => {
     setDismissingId(systemId)
     try {
       await propertyAPI.dismissSystem(systemId)
-      setData((prev) =>
+      mutate((prev = []) =>
         prev
           .map((property) => ({
             ...property,
@@ -104,7 +90,7 @@ export default function RequiringActionPage() {
     } finally {
       setDismissingId(null)
     }
-  }, [])
+  }, [mutate])
 
   const items = flattenFlaggedItems(data)
   const totalPages = Math.ceil(items.length / ITEMS_PER_PAGE)
@@ -121,14 +107,14 @@ export default function RequiringActionPage() {
     <div className="w-full">
       {/* Single clean title with count badge */}
       <div className="flex items-center gap-3 mb-6">
-        <h1
-          className="text-xl md:text-2xl font-bold text-[#0C1D38] dark:text-white"
+        <h2
+          className="text-xl md:text-2xl font-bold text-[#0C1D38] dark:text-white lg:sr-only"
           style={{ fontFamily: "Manrope, sans-serif" }}
         >
           Properties Requiring Attention
-        </h1>
-        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-gray-100 dark:bg-white/10 text-gray-500 dark:text-gray-400">
-          {items.length}
+        </h2>
+        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-gray-100 dark:bg-white/10 text-gray-600 dark:text-gray-300">
+          {isLoading ? "…" : `${items.length} ${items.length === 1 ? "system" : "systems"}`}
         </span>
       </div>
 
@@ -227,6 +213,7 @@ export default function RequiringActionPage() {
                       src="/property-default-v2.png"
                       alt={property.property_name}
                       fill
+                      sizes="56px"
                       className="object-cover"
                     />
                   </div>
@@ -290,6 +277,7 @@ export default function RequiringActionPage() {
                         src="/property-default-v2.png"
                         alt={property.property_name}
                         fill
+                        sizes="56px"
                         className="object-cover"
                       />
                     </div>

@@ -1,11 +1,11 @@
 "use client"
-import { useCapabilities } from "@/components/billing/capabilities"
+import { isAccessDenied, shouldRequestPaidData, useFeatureAccess } from "@/components/billing/capabilities"
 
-import React, { useState, useEffect, useCallback } from "react"
+import React from "react"
 import { Home, CalendarDays, ArrowRight } from "lucide-react"
 import { Skeleton } from "@/components/ui/skeleton"
 import Link from "next/link"
-import { propertyAPI } from "@/lib/api"
+import { useOpportunities, useUpcomingTouchpoints, useUploadQuotaData } from "@/lib/dashboard-data"
 import { pendingDrafts } from "@/lib/property-quota"
 
 interface StatConfig {
@@ -63,50 +63,46 @@ const ICONS: Record<string, React.ReactNode> = {
 }
 
 export default function DashboardStatsCard() {
-  const { capabilities } = useCapabilities()
-  const canValue = capabilities.property_valuation?.allowed === true
-  const [activeCount, setActiveCount] = useState<number>(0)
-  const [maxAllowed, setMaxAllowed] = useState<number>(0)
+  const access = useFeatureAccess("property_valuation")
+  const quota = useUploadQuotaData()
+  const touchpoints = useUpcomingTouchpoints(180)
+  // Started alongside the access check, not after it; shared with the Top Appreciating list.
+  const opportunities = useOpportunities(shouldRequestPaidData(access))
+  // Locked by the access answer, or by the endpoint itself (402/403): its result is never shown.
+  const valueLocked = access === "locked" || isAccessDenied(opportunities.error)
+  const canValue = access === "allowed" && !valueLocked
+
+  const activeCount = quota.data?.current_count ?? 0
+  const maxAllowed = quota.data?.max_allowed ?? 0
   // Unconfirmed drafts: shown next to plan usage, never counted in it.
-  const [draftCount, setDraftCount] = useState<number>(0)
-  const [upcomingTouchpoints, setUpcomingTouchpoints] = useState<number>(0)
-  const [opportunitiesCount, setOpportunitiesCount] = useState<number>(0)
-  const [isLoading, setIsLoading] = useState(true)
+  const draftCount = quota.data ? pendingDrafts(quota.data) : 0
 
-  const fetchData = useCallback(async () => {
-    try {
-      const [quotaResult, touchpointsResult, opportunitiesResult] = await Promise.all([
-        propertyAPI.getBulkUploadQuota(),
-        propertyAPI.getUpcomingTouchpoints(180),
-        canValue ? propertyAPI.getOpportunities().catch(() => null) : Promise.resolve(null),
-      ])
-
-      setActiveCount(quotaResult.current_count)
-      setMaxAllowed(quotaResult.max_allowed)
-      setDraftCount(pendingDrafts(quotaResult))
-      setUpcomingTouchpoints(touchpointsResult.count)
-      setOpportunitiesCount(opportunitiesResult?.total_opportunities ?? 0)
-    } catch (err) {
-      console.error("Stats fetch error:", err)
-    } finally {
-      setIsLoading(false)
-    }
-  }, [canValue])
-
-  useEffect(() => {
-    fetchData()
-  }, [fetchData])
-
-  const getStatValue = (id: string): number => {
+  /** Each card shows its own skeleton until its own data (and, for paid data, access) is known. */
+  const isStatLoading = (id: string): boolean => {
     switch (id) {
       case "active-properties":
-        return activeCount
+        return quota.isLoading
       case "upcoming-touchpoints":
-        return upcomingTouchpoints
+        return touchpoints.isLoading
       case "property-opportunities":
-        return canValue ? opportunitiesCount : 0
+        // Skeleton while access is unknown (first visit) or the data is loading: never text, never a fake 0.
+        return access === "unknown" || (canValue && opportunities.isLoading)
       default:
-        return 0
+        return false
+    }
+  }
+
+  /** null renders "—": no access, or the request failed (never a misleading 0). */
+  const getStatValue = (id: string): number | null => {
+    switch (id) {
+      case "active-properties":
+        return quota.data ? activeCount : null
+      case "upcoming-touchpoints":
+        return touchpoints.data ? touchpoints.data.count : null
+      case "property-opportunities":
+        return canValue && opportunities.data ? opportunities.data.total_opportunities ?? opportunities.data.properties.length : null
+      default:
+        return null
     }
   }
 
@@ -122,20 +118,22 @@ export default function DashboardStatsCard() {
   const getStatSubtitle = (id: string): string => {
     switch (id) {
       case "active-properties":
+        if (!quota.data) return "Couldn't load usage"
         return draftCount > 0
           ? `of ${maxAllowed} Used · ${draftCount} ${draftCount === 1 ? "Draft" : "Drafts"}`
           : `of ${maxAllowed} Used`
       case "upcoming-touchpoints":
-        return "Next 180 Days"
+        return touchpoints.data ? "Next 180 Days" : "Couldn't load"
       case "property-opportunities":
-        return canValue ? "PROPERTIES" : "Paid feature"
+        if (valueLocked) return "Paid feature"
+        return canValue && opportunities.data ? "PROPERTIES" : "Couldn't load"
       default:
         return ""
     }
   }
 
   const getPercentage = (id: string): number => {
-    const value = getStatValue(id)
+    const value = getStatValue(id) ?? 0
     const max = getStatMax(id)
     if (!max) return 0
     return Math.round((value / max) * 100)
@@ -145,8 +143,8 @@ export default function DashboardStatsCard() {
     <div className="w-full grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 lg:gap-[21px]">
       {STATS_CONFIG.map((stat) => {
         const value = getStatValue(stat.id)
-        const max = getStatMax(stat.id)
         const percentage = getPercentage(stat.id)
+        const loading = isStatLoading(stat.id)
 
         return (
           <div
@@ -167,8 +165,9 @@ export default function DashboardStatsCard() {
                 >
                   {stat.title}
                 </h3>
-                {isLoading ? (
-                  <div className="flex flex-col gap-2 mt-1">
+                {loading ? (
+                  <div className="flex flex-col gap-2 mt-1" aria-busy="true">
+                    <span role="status" className="sr-only">Loading {stat.title.toLowerCase()}</span>
                     <Skeleton className="h-9 md:h-10 w-16 rounded-lg" />
                     <Skeleton className="h-4 w-24 rounded" />
                   </div>
@@ -178,7 +177,7 @@ export default function DashboardStatsCard() {
                       className={`text-3xl md:text-4xl font-bold leading-tight ${stat.valueColor}`}
                       style={{ fontFamily: "Manrope, sans-serif" }}
                     >
-                      {stat.id === "property-opportunities" && !canValue ? "—" : value}
+                      {value ?? "—"}
                     </span>
                     <span
                       className="text-sm text-gray-500 dark:text-gray-400 font-medium leading-tight"

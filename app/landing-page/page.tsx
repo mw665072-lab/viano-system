@@ -203,7 +203,6 @@ export default function LandingPage() {
                             height={1552}
                             className="hero-image"
                             priority
-                            quality={100}
                             unoptimized
                         />
                     </div>
@@ -241,8 +240,8 @@ export default function LandingPage() {
                             <Image
                                 src="/Mobile in Frame 21.svg"
                                 alt="Mobile notification"
-                                width={360}
-                                height={380}
+                                width={381}
+                                height={299}
                                 className="feature-mobile"
                             />
                         </div>
