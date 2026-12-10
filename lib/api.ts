@@ -2556,6 +2556,7 @@ export const onboardingAPI = {
     },
     getJob: (id: string, signal?: AbortSignal) => apiRequest<OnboardingJob>(`/api/property/extraction-jobs/${encodeURIComponent(id)}`, { signal }),
     retryJob: (id: string) => apiRequest<OnboardingJob>(`/api/property/extraction-jobs/${encodeURIComponent(id)}/retry`, { method: 'POST' }),
+    resolveReplacement: (id: string, improvementId: string, systemId: string) => apiRequest<DraftReview>(`/api/property/my-properties/${encodeURIComponent(id)}/pending-replacements/${encodeURIComponent(improvementId)}`, { method: 'POST', body: JSON.stringify({ system_id: systemId }) }),
     taxonomy: () => apiRequest<InterestTaxonomy>('/api/interests/taxonomy'),
     searchInterests: (q: string, category: string, offset = 0, signal?: AbortSignal) => {
         const query = new URLSearchParams({ q, offset: String(offset), limit: '25' });

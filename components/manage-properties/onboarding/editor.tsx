@@ -11,6 +11,7 @@ import { PlanLimitNotice } from '@/components/billing/plan-limit-notice'
 import { IdentityFields, ImprovementFields, SystemFields, Section, Field, Badge, actionClass, primaryClass, selectClass } from './fields'
 import { InterestFields } from './interests'
 import { JobStatus } from './jobs'
+import { PendingReplacements } from './replacements'
 
 function errorText(error: unknown): string {
     if (error instanceof ApiError && Array.isArray(error.detail)) return error.detail.map(row => {
@@ -246,13 +247,16 @@ function DraftEditor({ initial }: { initial: DraftReview }) {
             </Section>}
             {limit && <PlanLimitNotice action={limit} message="Your current plan does not allow confirmation of this property." note="Your reviewed edits are saved. You can return after resolving the plan limit." onPlanChanged={() => { setLimit(null); void refresh() }} />}
             {takeover && <Section title="This property has an existing agent plan"><p className="text-sm">{takeover.message}</p><p className="text-sm text-gray-500">Confirming a newer inspection transfers the property and ends the previous agent’s active plan. Previously scheduled texts may still send.</p><div className="flex flex-wrap gap-3">{takeover.allowed && <button type="button" className={primaryClass} disabled={blocked} onClick={() => void confirm(true)}>Confirm newer inspection & transfer</button>}<button type="button" className={actionClass} onClick={() => setTakeover(null)}>Keep reviewing</button></div></Section>}
-            {review.jobs.length > 0 && <Section icon={<Cpu />} title={review.is_draft ? 'Document processing' : 'Reminder processing'} description="Work continues even if you leave this page. Failed extraction can be retried, or you can enter the facts manually.">{review.jobs.filter(job => job.status !== 'retried').map(job => <JobStatus key={job.job_id} job={job} onSettled={() => void refresh()} onRetry={id => void retry(id)} disabled={blocked} />)}</Section>}
+            {!review.is_draft && <PendingReplacements propertyId={propertyId} review={review} onResolved={next => adopt(next)} />}
+            {review.jobs.length > 0 && <Section icon={<Cpu />} title={review.is_draft ? 'Document processing' : 'Reminder processing'} description={review.is_draft ? 'Reading the client details from the report. Work continues even if you leave this page; you can also enter them manually.' : 'Viano reads the systems from the reports and plans the reminders in the background. You can leave this page.'}>{review.jobs.filter(job => job.status !== 'retried').map(job => <JobStatus key={job.job_id} job={job} onSettled={() => void refresh()} onRetry={id => void retry(id)} disabled={blocked} />)}</Section>}
             <fieldset disabled={busy} className="space-y-5 min-w-0">
                 <fieldset disabled={!review.is_draft} className="space-y-5 min-w-0">
                     <IdentityFields form={form} review={review} change={change} onUploadPdf={review.is_draft && review.documents.length === 0 ? openAttach : undefined} />
                     <ImprovementFields form={form} review={review} change={change} />
-                    <SystemFields form={form} review={review} change={change} />
-                    <Section id="supporting-reports" icon={<FileText />} title="Supporting reports" description="Attach reports before confirming so you can review their suggestions. Each PDF may be up to 25 MB and 300 pages; 12 documents per property."
+                    {/* Systems are read from the reports after confirmation. Drafts whose systems were
+                        accepted in the earlier review flow keep them visible so they are never dropped silently. */}
+                    {form.reviewed_systems.length > 0 && <SystemFields form={form} review={review} change={change} />}
+                    <Section id="supporting-reports" icon={<FileText />} title="Supporting reports" description="Systems and reminders are read from these reports in the background after you confirm. Each PDF may be up to 25 MB and 300 pages; 12 documents per property."
                         badges={review.documents.length > 0 ? <Badge>{review.documents.length} of 12</Badge> : undefined}>
                         {review.documents.map(doc => {
                             const referenced = form.reviewed_systems.some(s => s.source_document_id === doc.document_id) || form.improvements.some(i => i.source_document_id === doc.document_id)

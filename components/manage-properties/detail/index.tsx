@@ -17,6 +17,7 @@ import { AddDefaultSystemsModal } from "./add-default-systems-modal"
 import { EditSystemModal } from "./edit-system-modal"
 import { DeleteSystemModal } from "./delete-system-modal"
 import { PermitNotices } from "./permit-notices"
+import { PendingReplacements } from "@/components/manage-properties/onboarding/replacements"
 import { Skeleton } from "@/components/ui/skeleton"
 
 interface PropertyDetailData {
@@ -564,6 +565,13 @@ export function PropertyDetailPanel({
 
                                 {property.id && !property.isDraft && !isReadOnly && (
                                     <VerificationPanel propertyId={property.id} onResolved={() => setVerificationVersion(value => value + 1)} />
+                                )}
+                                {property.id && !isLoadingSystems && systems.length > 0 && (
+                                    <PendingReplacements
+                                        propertyId={property.id}
+                                        refreshKey={systems}
+                                        onResolved={() => void refreshSystems()}
+                                    />
                                 )}
                                 {property.id && !isLoadingSystems && systems.length > 0 && (
                                     <PermitNotices
