@@ -7,6 +7,9 @@ export interface Identity {
 export interface ReviewedSystem {
     system_key: string; system_type: string; name: string; brand: string;
     age_at_inspection: number | null; source_document_id?: string | null;
+    // Inspection facts from extraction; round-tripped unchanged.
+    mfg_year?: number | null; inspection_condition?: string | null; inspection_status?: string | null;
+    age_basis?: string | null; extraction_details?: Record<string, unknown> | null;
 }
 export interface Improvement {
     improvement_id?: string | null;
@@ -43,15 +46,21 @@ export interface DraftReview {
     interest_counts: Record<string, { saved: number; needs_review: number }>;
     saved_interest_count: number; needs_review_count: number; dated_improvement_count: number;
     system_preview: { system_key: string; system_type: string; name?: string; current_age: number | null; age_anchor_precision: string | null; age_source: string }[];
+    /** Confirmed full replacements that match several units: the agent names the replaced one. */
+    pending_replacements?: PendingReplacement[];
+}
+export interface PendingReplacement {
+    improvement_id: string; category: string; installed_year: number | null; roof_type: string | null;
+    choices: { system_id: string; system_type: string; name: string; brand: string | null; age_at_inspection: number | null }[];
 }
 export interface OnboardingUpload { success: boolean; property_id: string; document_id?: string; upload_id: string; job_id: string; status: string; reused?: boolean }
 export interface OnboardingConfirmation { success: boolean; property_id: string; process_id: string; job_id?: string; status: string; revision?: number; replayed?: boolean; warning?: string }
 
-export const SYSTEM_TYPES = ['hvac', 'roof_shingle', 'roof_tile', 'roof_metal', 'water_heater', 'water_heater_tankless', 'pool_equipment', 'electrical', 'plumbing', 'appliances']
+export const SYSTEM_TYPES = ['hvac', 'roof_shingle', 'roof_tile', 'roof_metal', 'roof_flat', 'water_heater', 'water_heater_tankless', 'pool_equipment', 'electrical', 'plumbing', 'appliances']
 export const IMPROVEMENT_CATEGORIES: Improvement['category'][] = ['roof', 'hvac', 'water_heater', 'electrical', 'plumbing', 'pool_equipment', 'appliances', 'windows', 'solar', 'other']
 export const label = (value: string) => value.split('_').map(word => word === 'hvac' ? 'HVAC' : word.charAt(0).toUpperCase() + word.slice(1)).join(' ')
 const pick = <T extends object, K extends keyof T>(value: T, keys: readonly K[]): Pick<T, K> => Object.fromEntries(keys.filter(key => key in value).map(key => [key, value[key]])) as Pick<T, K>
-const SYSTEM_KEYS = ['system_key', 'system_type', 'name', 'brand', 'age_at_inspection', 'source_document_id'] as const
+const SYSTEM_KEYS = ['system_key', 'system_type', 'name', 'brand', 'age_at_inspection', 'source_document_id', 'mfg_year', 'inspection_condition', 'inspection_status', 'age_basis', 'extraction_details'] as const
 const IMPROVEMENT_KEYS = ['improvement_id', 'category', 'work_type', 'scope', 'system_key', 'installed_year', 'roof_type', 'description', 'notes', 'estimated_value', 'currency', 'claimed_added_useful_life_years', 'source_document_id'] as const
 const INTEREST_KEYS = ['category_id', 'node_id', 'custom_text', 'parent_id', 'affiliation', 'pet_name'] as const
 const IDENTITY_KEYS = ['client_name', 'address', 'city', 'state', 'zip_code', 'inspection_date', 'last_sale_price', 'last_sale_date'] as const

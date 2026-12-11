@@ -11,6 +11,7 @@ const VALID_SYSTEM_TYPES = [
     { value: 'roof_shingle', label: 'Roof - Shingle' },
     { value: 'roof_tile', label: 'Roof - Tile' },
     { value: 'roof_metal', label: 'Roof - Metal' },
+    { value: 'roof_flat', label: 'Roof - Flat (TPO / membrane)' },
     { value: 'pool_equipment', label: 'Pool Equipment' },
     { value: 'electrical', label: 'Electrical' },
     { value: 'plumbing', label: 'Plumbing' },

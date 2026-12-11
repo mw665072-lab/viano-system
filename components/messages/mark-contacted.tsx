@@ -22,6 +22,8 @@ interface MarkContactedProps {
   onWithdrawn: () => void
   /** 404: the update or property is no longer the Realtor's. */
   onNotFound: (err: unknown) => void
+  /** When set, the button is disabled and this note explains why (e.g. the message isn't ready). */
+  disabledReason?: string
 }
 
 /**
@@ -36,6 +38,7 @@ export function MarkContacted({
   onAlreadyContacted,
   onWithdrawn,
   onNotFound,
+  disabledReason,
 }: MarkContactedProps) {
   const [open, setOpen] = useState(false)
   const [date, setDate] = useState("")
@@ -92,16 +95,26 @@ export function MarkContacted({
       .finally(() => setSubmitting(false))
   }
 
-  if (!open) {
+  if (!open || disabledReason) {
+    const noteId = `contacted-note-${itemId}`
     return (
-      <button
-        type="button"
-        onClick={handleOpen}
-        className="w-full inline-flex items-center justify-center gap-2 h-11 px-4 text-sm font-semibold rounded-xl bg-[#E8730A] hover:bg-[#d1670a] text-white transition-colors"
-      >
-        <CheckCircle2 className="w-4 h-4" />
-        Mark contacted
-      </button>
+      <div>
+        <button
+          type="button"
+          onClick={handleOpen}
+          disabled={!!disabledReason}
+          aria-describedby={disabledReason ? noteId : undefined}
+          className="w-full inline-flex items-center justify-center gap-2 h-11 px-4 text-sm font-semibold rounded-xl bg-[#E8730A] hover:bg-[#d1670a] text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-[#E8730A]"
+        >
+          <CheckCircle2 className="w-4 h-4" />
+          Mark contacted
+        </button>
+        {disabledReason && (
+          <p id={noteId} className="mt-1.5 text-center text-xs text-gray-500 dark:text-gray-400">
+            {disabledReason}
+          </p>
+        )}
+      </div>
     )
   }
 

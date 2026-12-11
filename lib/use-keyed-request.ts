@@ -56,6 +56,10 @@ export function useKeyedRequest<T>(
   // Set when a response resolved to a different key; the next run for that key is skipped once.
   const adoptedKeyRef = useRef<string | null>(null)
 
+  // The request in flight for (key, version). StrictMode runs the effect twice on mount; the second
+  // run joins this request instead of sending the same one again.
+  const inFlightRef = useRef<{ key: string; version: number; promise: Promise<T> } | null>(null)
+
   useEffect(() => {
     if (key == null) return
     if (adoptedKeyRef.current === key) {
@@ -65,7 +69,16 @@ export function useKeyedRequest<T>(
     adoptedKeyRef.current = null
 
     let live = true
-    fetcherRef.current().then(
+    const inFlight = inFlightRef.current
+    const promise = inFlight && inFlight.key === key && inFlight.version === version
+      ? inFlight.promise
+      : fetcherRef.current()
+    const settle = () => {
+      if (inFlightRef.current?.promise === promise) inFlightRef.current = null
+    }
+    inFlightRef.current = { key, version, promise }
+    promise.then(settle, settle)
+    promise.then(
       (data) => {
         if (!live) return
         const resolved = keyOfRef.current ? keyOfRef.current(data) : key

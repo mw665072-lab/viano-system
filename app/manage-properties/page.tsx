@@ -3,6 +3,8 @@ import { useCapabilities } from "@/components/billing/capabilities";
 import React, { useEffect, useState, useMemo, useCallback, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation';
 import { PropertyList } from '@/components/manage-properties/list';
+import { useUrlParam } from '@/components/messages/use-item-param';
+import { fetchUserProcesses, fetchUserProperties } from '@/lib/dashboard-data';
 import { PropertyDetailPanel } from '@/components/manage-properties/detail';
 import { AlertCircle, Loader2, X, Upload, FileText, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -103,9 +105,23 @@ const Page = () => {
     const canValue = capabilities.property_valuation?.allowed === true;
     const router = useRouter();
     const searchParams = useSearchParams();
-    const [currentPage, setCurrentPage] = useState(1);
-    const [selectedProperty, setSelectedProperty] = useState<Property | null>(null);
     const [properties, setProperties] = useState<Property[]>([]);
+    // View state lives in the URL (like Messages): ?property={id} opens the details panel and
+    // ?page={n} is the list page, so a refresh or a shared link keeps them.
+    const { value: selectedId, open: openPropertyParam, close: closePropertyParam } = useUrlParam('property');
+    const selectedProperty = useMemo(
+        () => (selectedId ? properties.find(p => p.id === selectedId) ?? null : null),
+        [properties, selectedId]
+    );
+    const pageParam = Number(searchParams.get('page'));
+    const requestedPage = Number.isInteger(pageParam) && pageParam > 1 ? pageParam : 1;
+    const setCurrentPage = useCallback((page: number) => {
+        const params = new URLSearchParams(searchParams.toString());
+        if (page > 1) params.set('page', String(page));
+        else params.delete('page');
+        const qs = params.toString();
+        router.replace(qs ? `/manage-properties?${qs}` : '/manage-properties', { scroll: false });
+    }, [router, searchParams]);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
 
@@ -149,7 +165,9 @@ const Page = () => {
     const itemsPerPage = 8;
 
     // Fetch properties and their process statuses from API
-    const fetchPropertiesWithStatus = useCallback(async () => {
+    // `join`: the initial load joins a request already in flight (StrictMode's second effect run)
+    // instead of sending another; refreshes after a change always ask the server.
+    const fetchPropertiesWithStatus = useCallback(async (join = false) => {
         try {
             const userId = getCurrentUserId();
             if (!userId) {
@@ -159,12 +177,14 @@ const Page = () => {
             }
 
             // Fetch properties
-            const apiProperties = await propertyAPI.getUserProperties();
+            const processesRequest = join ? fetchUserProcesses() : processAPI.getUserProcesses();
+            processesRequest.catch(() => {});
+            const apiProperties = await (join ? fetchUserProperties() : propertyAPI.getUserProperties());
 
             // Fetch all processes for the user to get status info
             let processes: ProcessSummaryResponse[] = [];
             try {
-                processes = await processAPI.getUserProcesses();
+                processes = await processesRequest;
             } catch (err) {
                 console.log('Could not fetch processes, using default status');
             }
@@ -256,7 +276,7 @@ const Page = () => {
         const loadData = async () => {
             setIsLoading(true);
             setError(null);
-            await fetchPropertiesWithStatus();
+            await fetchPropertiesWithStatus(true);
             setIsLoading(false);
         };
         loadData();
@@ -299,17 +319,6 @@ const Page = () => {
 
         return () => clearInterval(pollInterval);
     }, [fetchPropertiesWithStatus]);
-
-    // Keep selectedProperty in sync with properties
-    useEffect(() => {
-        if (selectedProperty) {
-            const updated = properties.find(p => p.id === selectedProperty.id);
-            if (updated && JSON.stringify(updated) !== JSON.stringify(selectedProperty)) {
-                console.log('Sync: Updating selectedProperty with latest data');
-                setSelectedProperty(updated);
-            }
-        }
-    }, [properties, selectedProperty]);
 
     // Download AI-generated report for a property
     const handleDownload = useCallback(async (propertyId: string, processId?: string) => {
@@ -572,7 +581,7 @@ const Page = () => {
 
             // Remove from local state after successful API delete
             setProperties(prev => prev.filter(p => p.id !== propertyToDelete));
-            setSelectedProperty(null);
+            if (selectedId === propertyToDelete) closePropertyParam();
             showToast('Property deleted successfully!', 'success');
         } catch (err) {
             console.error('Error deleting property:', err);
@@ -665,8 +674,9 @@ const Page = () => {
         });
     }, [properties, searchQuery, statusFilter]);
 
-    // Calculate pagination
+    // Calculate pagination (a ?page= past the end shows the last page)
     const totalPages = Math.max(1, Math.ceil(filteredProperties.length / itemsPerPage));
+    const currentPage = Math.min(requestedPage, totalPages);
     const paginatedProperties = filteredProperties.slice(
         (currentPage - 1) * itemsPerPage,
         currentPage * itemsPerPage
@@ -675,10 +685,6 @@ const Page = () => {
     // Transform properties for PropertyList component (needs specific status type)
     const listProperties = paginatedProperties;
 
-    // Reset to page 1 when filters change
-    useEffect(() => {
-        setCurrentPage(1);
-    }, [searchQuery, statusFilter]);
 
     // Generate property details for selected property
     // Note: documentsTotal is set to actual submitted count so 1/1 or 2/2 both show as complete
@@ -722,23 +728,26 @@ const Page = () => {
             return;
         }
 
-        setSelectedProperty(fullProperty);
+        openPropertyParam(fullProperty.id);
     };
 
     const handleCloseDetail = () => {
-        setSelectedProperty(null);
+        closePropertyParam();
     };
 
+    // A new search or filter starts again from page 1.
     const handleSearchChange = (query: string) => {
         setSearchQuery(query);
+        if (currentPage !== 1) setCurrentPage(1);
     };
 
     const handleStatusFilterChange = (status: string) => {
         setStatusFilter(status);
+        if (currentPage !== 1) setCurrentPage(1);
     };
 
     return (
-        <div className="h-full flex flex-col bg-[#F8F9FB] dark:bg-[#0f0f0f]">
+        <div className="lg:h-full flex flex-col bg-[#F8F9FB] dark:bg-[#0f0f0f]">
             {/* Error Message */}
             {error && (
                 <div className="bg-red-50 border-l-4 border-red-500 p-4 mb-4">
@@ -766,11 +775,11 @@ const Page = () => {
             )}
 
             {/* Content Layout */}
-            <div className="flex flex-1 overflow-hidden gap-4 p-4">
-                {/* Left Panel - Property List */}
-                <div className={`flex flex-col bg-white dark:bg-[#1a1a1a] border border-gray-100 dark:border-white/10 rounded-2xl overflow-hidden h-full transition-all duration-300 ${
+            <div className="flex flex-1 lg:overflow-hidden gap-4 p-4">
+                {/* Left Panel - Property List. Narrower while details are open so the details get the room. */}
+                <div className={`flex flex-col bg-white dark:bg-[#1a1a1a] border border-gray-100 dark:border-white/10 rounded-2xl overflow-hidden lg:h-full transition-all duration-300 ${
                     selectedProperty && selectedDetail
-                        ? 'lg:w-125'
+                        ? 'w-full lg:w-80 xl:w-[22rem] 2xl:w-96 lg:flex-none'
                         : 'w-full'
                 }`}>
                     <PropertyList
@@ -796,7 +805,7 @@ const Page = () => {
                 {selectedProperty && selectedDetail && (
                     <>
                         {/* Desktop Detail Panel */}
-                        <div className="fixed inset-0 z-50 lg:relative lg:inset-auto lg:z-auto flex flex-col flex-1 bg-white dark:bg-[#1a1a1a] border border-gray-100 dark:border-white/10 lg:rounded-2xl overflow-hidden">
+                        <div className="fixed inset-0 z-50 lg:relative lg:inset-auto lg:z-auto flex flex-col flex-1 min-w-0 bg-white dark:bg-[#1a1a1a] border border-gray-100 dark:border-white/10 lg:rounded-2xl overflow-hidden">
                             <PropertyDetailPanel
                                 property={selectedDetail}
                                 cma={canValue && cmaRevision === accessRevision ? cmaMap.get(selectedProperty.id) ?? null : null}

@@ -1,8 +1,9 @@
 "use client"
 
-import React, { useState, useEffect, useCallback } from "react"
+import React, { useMemo, useState } from "react"
 import { CalendarDays, AlertTriangle } from "lucide-react"
-import { propertyAPI, UpcomingTouchpointItem } from "@/lib/api"
+import type { UpcomingTouchpointItem } from "@/lib/api"
+import { errorMessage, useUpcomingTouchpoints } from "@/lib/dashboard-data"
 import { Skeleton } from "@/components/ui/skeleton"
 import { AlertDetailModal } from "@/components/touchpoints/alert-detail-modal"
 
@@ -26,35 +27,19 @@ function getPriorityStyle(priority: number) {
 }
 
 export default function UpcomingTouchpointsPage() {
-  const [touchpoints, setTouchpoints] = useState<UpcomingTouchpointItem[]>([])
-  const [days, setDays] = useState<number>(DAYS_WINDOW)
-  const [isLoading, setIsLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const request = useUpcomingTouchpoints(DAYS_WINDOW)
+  // Soonest first, so the most imminent touchpoints lead the list.
+  const touchpoints: UpcomingTouchpointItem[] = useMemo(
+    () => [...(request.data?.touchpoints ?? [])].sort(
+      (a, b) => new Date(a.scheduled_for).getTime() - new Date(b.scheduled_for).getTime()
+    ),
+    [request.data]
+  )
+  const days = request.data?.days || DAYS_WINDOW
+  const isLoading = request.isLoading
+  const error = request.error ? errorMessage(request.error) : null
   const [currentPage, setCurrentPage] = useState(1)
   const [selectedMessageId, setSelectedMessageId] = useState<string | null>(null)
-
-  const fetchData = useCallback(async () => {
-    try {
-      setIsLoading(true)
-      const result = await propertyAPI.getUpcomingTouchpoints(DAYS_WINDOW)
-      // Soonest first, so the most imminent touchpoints lead the list.
-      const sorted = [...result.touchpoints].sort(
-        (a, b) => new Date(a.scheduled_for).getTime() - new Date(b.scheduled_for).getTime()
-      )
-      setTouchpoints(sorted)
-      setDays(result.days || DAYS_WINDOW)
-      setError(null)
-    } catch (err) {
-      console.error("Upcoming touchpoints fetch error:", err)
-      setError(err instanceof Error ? err.message : "Failed to load")
-    } finally {
-      setIsLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    fetchData()
-  }, [fetchData])
 
   const totalPages = Math.ceil(touchpoints.length / ITEMS_PER_PAGE)
   const startIndex = (currentPage - 1) * ITEMS_PER_PAGE
@@ -71,14 +56,14 @@ export default function UpcomingTouchpointsPage() {
       {/* Title + count badge + subtitle */}
       <div className="mb-6">
         <div className="flex items-center gap-3">
-          <h1
-            className="text-xl md:text-2xl font-bold text-[#0C1D38] dark:text-white"
+          <h2
+            className="text-xl md:text-2xl font-bold text-[#0C1D38] dark:text-white lg:sr-only"
             style={{ fontFamily: "Manrope, sans-serif" }}
           >
             Upcoming Touchpoints
-          </h1>
-          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-gray-100 dark:bg-white/10 text-gray-500 dark:text-gray-400">
-            {touchpoints.length}
+          </h2>
+          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-gray-100 dark:bg-white/10 text-gray-600 dark:text-gray-300">
+            {isLoading ? "…" : `${touchpoints.length} ${touchpoints.length === 1 ? "touchpoint" : "touchpoints"}`}
           </span>
         </div>
         <p
@@ -179,7 +164,7 @@ export default function UpcomingTouchpointsPage() {
           <AlertTriangle className="w-5 h-5 text-red-500 dark:text-red-400 flex-shrink-0" />
           <p className="text-sm text-red-600 dark:text-red-400">{error}</p>
           <button
-            onClick={fetchData}
+            onClick={() => void request.refresh()}
             className="ml-auto text-sm text-orange-500 hover:text-orange-600 font-medium"
           >
             Retry

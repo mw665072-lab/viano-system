@@ -25,6 +25,7 @@ const PLAN_ICONS: Record<PlanSlug, React.ComponentType<{ size?: number; classNam
   elite: Crown,
 }
 
+/** Extra plan features, listed after the property limit every card shows. */
 const PLAN_META: Record<PlanSlug, { popular?: boolean; features?: string[] }> = {
   core: {},
   pro: { popular: true, features: ["Priority support", "Advanced reporting"] },
@@ -368,7 +369,7 @@ export function UpgradeModal({ open, onClose, onChanged }: UpgradeModalProps) {
                   {confirming ? (
                     <>
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      Confirmingâ€¦
+                      Confirming…
                     </>
                   ) : confirmPreview.amount_due > 0 ? (
                     "Confirm & pay"
@@ -428,10 +429,15 @@ export function UpgradeModal({ open, onClose, onChanged }: UpgradeModalProps) {
                       <Icon size={20} className="text-[#E8730A]" />
                     </div>
 
-                    <p className="text-base font-bold text-[#0C1D38] dark:text-white">{plan.name}</p>
-                    <p className="text-xs text-gray-500 dark:text-gray-400">
-                      Up to {plan.property_limit} properties
-                    </p>
+                    {/* The "Current" badge shares the name row, so every card's price and feature list line up. */}
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <p className="text-base font-bold text-[#0C1D38] dark:text-white">{plan.name}</p>
+                      {isCurrent && (
+                        <span className="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400">
+                          Current
+                        </span>
+                      )}
+                    </div>
 
                     <div className="mt-4">
                       <span className="text-2xl font-bold text-[#0C1D38] dark:text-white">
@@ -440,29 +446,25 @@ export function UpgradeModal({ open, onClose, onChanged }: UpgradeModalProps) {
                       <p className="text-[11px] text-gray-400 dark:text-gray-500">/month</p>
                     </div>
 
-                    {isCurrent ? (
-                      <span className="mt-3 inline-flex w-fit items-center gap-1 rounded-md bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400">
-                        Current
-                      </span>
-                    ) : meta.features && meta.features.length > 0 ? (
-                      <ul className="mt-3 space-y-1.5">
-                        {meta.features.map((feature) => (
-                          <li
-                            key={feature}
-                            className="flex items-start gap-2 text-xs text-gray-600 dark:text-gray-300"
-                          >
-                            <Check className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-[#E8730A]" />
-                            <span>{feature}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : null}
+                    {/* Every card lists its features the same way; the button sits at the bottom. */}
+                    <ul className="mt-4 space-y-1.5 border-t border-gray-100 dark:border-white/10 pt-4">
+                      {[`Up to ${plan.property_limit} properties`, ...(meta.features ?? [])].map((feature) => (
+                        <li
+                          key={feature}
+                          className="flex items-start gap-2 text-xs text-gray-600 dark:text-gray-300"
+                        >
+                          <Check className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-[#E8730A]" aria-hidden="true" />
+                          <span>{feature}</span>
+                        </li>
+                      ))}
+                    </ul>
 
+                    <div className="mt-auto pt-6">
                     <button
                       type="button"
                       onClick={() => handleSelect(plan.slug)}
                       disabled={isCurrent || actingPlan !== null}
-                      className={`mt-auto flex w-full items-center justify-center gap-1.5 rounded-lg py-2.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed ${
+                      className={`flex w-full items-center justify-center gap-1.5 rounded-lg py-2.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed ${
                         isCurrent
                           ? "border border-gray-200 bg-transparent text-gray-400 dark:border-white/15 dark:text-gray-500"
                           : meta.popular
@@ -473,7 +475,7 @@ export function UpgradeModal({ open, onClose, onChanged }: UpgradeModalProps) {
                       {isActing ? (
                         <>
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          Loadingâ€¦
+                          Loading…
                         </>
                       ) : isCurrent ? (
                         "Current plan"
@@ -484,6 +486,7 @@ export function UpgradeModal({ open, onClose, onChanged }: UpgradeModalProps) {
                         </>
                       )}
                     </button>
+                    </div>
                   </div>
                 )
               })}

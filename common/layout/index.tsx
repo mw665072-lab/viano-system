@@ -1,21 +1,32 @@
 "use client";
 import { CapabilitiesProvider } from "@/components/billing/capabilities";
 import { getCurrentUserId } from "@/lib/api";
-import { usePathname, useRouter } from "next/navigation";
-import { type ReactNode, useState, useEffect } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { type ReactNode, Suspense, useState, useEffect } from "react";
 import Navbar from "../navbar";
 import Sidebar from "../sidebar";
 import { PageHeader } from "../header";
-import { getStoredUserInfo, isAuthenticated, loginUrlFor } from "@/lib/api";
+import { isAuthenticated, loginUrlFor } from "@/lib/api";
+import { pageMetaFor } from "@/lib/page-meta";
 
 
 interface LayoutProps {
     children: ReactNode;
 }
 
+interface ShellHeaderProps {
+    pathname: string;
+    onToggleSidebar: () => void;
+}
+
+/** The page header from the route config; the query only matters for add-properties (?draft= is the review step). */
+function ShellHeader({ pathname, onToggleSidebar }: ShellHeaderProps) {
+    const searchParams = useSearchParams();
+    return <PageHeader meta={pageMetaFor(pathname, searchParams)} isProfilePage={pathname === "/profile"} onToggleSidebar={onToggleSidebar} />;
+}
+
 const Layout = ({ children }: LayoutProps) => {
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-    const [userName, setUserName] = useState<string | null>(null);
     const [isCheckingAuth, setIsCheckingAuth] = useState(true);
     const pathname = usePathname();
     const router = useRouter();
@@ -33,15 +44,6 @@ const Layout = ({ children }: LayoutProps) => {
         }
     }, [pathname, isAuthPage, router]);
 
-    // Get user name for welcome message
-    useEffect(() => {
-        const userInfo = getStoredUserInfo();
-        if (userInfo.name) {
-            const firstName = userInfo.name.split(' ')[0];
-            setUserName(firstName);
-        }
-    }, []);
-
     if (isAuthPage) {
         return <>{children}</>;
     }
@@ -50,14 +52,11 @@ const Layout = ({ children }: LayoutProps) => {
         return null;
     }
 
-    const handleAddProperty = () => {
-        // Add your property creation logic here
-        console.log("Add new property clicked");
-    };
+    const toggleSidebar = () => setIsSidebarOpen(open => !open);
 
     return (
         <CapabilitiesProvider key={getCurrentUserId() ?? "anonymous"}>
-        <div className="flex flex-col h-screen">
+        <div className="flex flex-col h-screen supports-[height:100dvh]:h-dvh">
             <div className="flex flex-1 overflow-hidden">
                 {/* Sidebar - hidden on mobile */}
                 <div className="hidden lg:block">
@@ -78,64 +77,12 @@ const Layout = ({ children }: LayoutProps) => {
                 )}
 
                 <div className="flex-1 flex flex-col overflow-hidden">
-                    {/* Dashboard - Welcome message, no back button */}
-                    {pathname === "/dashboard" ? (
-                        <PageHeader
-                            title={userName ? `Welcome Back, ${userName}!` : "Welcome Back!"}
-                            showBack={false}
-                            actionLabel="Add New Property"
-                            actionHref="/manage-properties/add-properties"
-                            onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)}
-                            showProfileSection={true}
-                        />
-                    ) : pathname === "/" ? (
-                        <Navbar onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)} />
-                    ) : pathname === "/profile" || pathname?.startsWith("/profile/") ? (
-                        <PageHeader
-                            title="Profile"
-                            showBack={true}
-                            onBack={() => router.back()}
-                            actionLabel="Add New Property"
-                            actionHref="/manage-properties/add-properties"
-                            onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)}
-                        />
-                    ) : pathname === "/manage-properties/add-properties" ? (
-                        <PageHeader
-                            title="Add Property"
-                            showBack={true}
-                            backHref="/manage-properties"
-                            onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)}
-                        />
-                    ) : pathname === "/messages" ? (
-                        <PageHeader
-                            title="Messages"
-                            showBack={false}
-                            actionLabel="Add New Property"
-                            actionHref="/manage-properties/add-properties"
-                            onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)}
-                        />
-                    ) : pathname?.startsWith("/messages/") ? (
-                        <PageHeader
-                            title="Messages"
-                            showBack={true}
-                            onBack={() => router.back()}
-                            onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)}
-                        />
-                    ) : pathname === "/manage-properties" || pathname?.startsWith("/manage-properties") ? (
-                        <PageHeader
-                            title="Manage Properties"
-                            showBack={false}
-                            actionLabel="Add New Property"
-                            actionHref="/manage-properties/add-properties"
-                            onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)}
-                        />
+                    {pathname === "/" ? (
+                        <Navbar onToggleSidebar={toggleSidebar} />
                     ) : (
-                        <PageHeader
-                            title="Viano Systems"
-                            showBack={true}
-                            onBack={() => router.back()}
-                            onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)}
-                        />
+                        <Suspense fallback={<PageHeader meta={pageMetaFor(pathname)} isProfilePage={pathname === "/profile"} onToggleSidebar={toggleSidebar} />}>
+                            <ShellHeader pathname={pathname} onToggleSidebar={toggleSidebar} />
+                        </Suspense>
                     )}
                     <main className={`flex-1 overflow-y-auto w-full ${pathname === "/manage-properties/add-properties"
                         ? "bg-white dark:bg-[#1a1a1a]"

@@ -867,6 +867,16 @@ export const systemsAPI = {
         }),
 
     /**
+     * Accept, select (one of the conflicting readings) or reject the inspector's
+     * remaining-life estimate. Pending alerts are re-planned in place.
+     */
+    reviewRemainingLife: (propertyId: string, systemId: string, data: RemainingLifeReviewRequest) =>
+        apiRequest<RemainingLifeReviewResponse>(`/api/property/my-properties/${propertyId}/systems/${systemId}/remaining-life`, {
+            method: 'POST',
+            body: JSON.stringify(data),
+        }),
+
+    /**
      * Get replacement history for a system
      */
     getReplacementHistory: (propertyId: string, systemId: string) =>
@@ -1494,6 +1504,72 @@ export interface SystemResponse {
     revision?: number;
     /** inspection | manual | permit_auto | realtor_confirmed */
     age_source?: string | null;
+    /**
+     * From the effective lifecycle (an applicable inspector remaining-life estimate, else age vs the
+     * Viano lifespan): remaining_life_unknown | no_lifespan_rule | within_lifespan | budgeting | critical
+     */
+    lifecycle_status?: string;
+    /** As recorded by the inspection report on its date (separate from lifecycle). */
+    inspection_condition?: 'satisfactory' | 'marginal' | 'unsatisfactory' | 'deficient' | 'not_assessed' | 'unknown' | null;
+    inspection_status?: 'inspected' | 'not_inspected' | 'not_present' | 'unknown' | null;
+    /** reported | manufacture_date | installation_date | last_updated_year | range_only | unknown */
+    age_basis?: string | null;
+    extraction_details?: Record<string, unknown> | null;
+    /** The inspector's remaining-useful-life estimate, as of the inspection date. */
+    inspector_remaining_life_years?: number | null;
+    inspector_remaining_life_as_of?: string | null;
+    /** That estimate projected to today (estimate minus years elapsed). */
+    inspector_remaining_life_now?: number | null;
+    /** The estimate as printed, e.g. "5 yrs", "5-7 years", "near end of life". */
+    inspector_remaining_life_text?: string | null;
+    /** exact | approximate | range | qualitative */
+    inspector_remaining_life_precision?: string | null;
+    /** [low, high] for a range ("5-7 years"); alerts use the lower bound. */
+    inspector_remaining_life_range?: number[] | null;
+    /** A statement with no number ("near end of life"); never scheduled on. */
+    inspector_remaining_life_qualitative?: string | null;
+    /** extracted | verified | accepted | model_verified | conflict | rejected | superseded_by_replacement */
+    remaining_life_verification_status?: string | null;
+    /** "inspection_report" when the report gave this system a remaining life. */
+    remaining_life_source?: string | null;
+    /** Configured lifespan minus current age; separate from the inspector's estimate. */
+    lifecycle_remaining_years?: number | null;
+    configured_lifespan_years?: number | null;
+    /** What drives tier and alerts: verified_replacement | inspector_estimate | configured_lifespan | remaining_life_unknown | no_lifespan_rule */
+    effective_lifecycle_source?: string | null;
+    /** Remaining life today under the effective source. */
+    effective_remaining_life_years?: number | null;
+    /** Planning dates (YYYY-MM-DD), not failure predictions. */
+    estimated_lifecycle_end_date?: string | null;
+    tier1_date?: string | null;
+    tier2_date?: string | null;
+    inspector_estimate_applied?: boolean;
+    /** Why a stated estimate does not drive alerts: rejected | superseded_by_replacement | newer_age_anchor | qualitative_only ... */
+    inspector_estimate_ignored_reason?: string | null;
+    installation_year_verified?: boolean;
+    /** True once replaced or reset after the inspection: the report no longer describes it. */
+    inspection_superseded?: boolean;
+    review_flags?: { code: string; severity: 'high' | 'medium' | 'low'; message: string }[];
+    needs_review?: boolean;
+}
+
+/** Accept the inspector's remaining life, select one of its conflicting readings, or reject it. */
+export interface RemainingLifeReviewRequest {
+    action: 'accept' | 'select' | 'reject';
+    /** Required for "select": one of the stated readings, in years. */
+    years?: number;
+    expected_revision?: number;
+}
+
+export interface RemainingLifeReviewResponse {
+    success: boolean;
+    system_id: string;
+    revision: number;
+    remaining_useful_life: Record<string, unknown>;
+    effective_lifecycle: Record<string, unknown>;
+    alert_tier: string | null;
+    new_alert_count: number;
+    process_id: string | null;
 }
 
 export interface ResetSystemRequest {
@@ -2397,6 +2473,22 @@ export async function flushPendingSmsConsent(loggedInEmail: string): Promise<voi
     }
 }
 
+/** Session cache of the sidebar's brokerage lookup (see getBrokerContext in lib/brokerages). */
+export const BROKER_CONTEXT_STORAGE_KEY = 'viano:broker-context';
+
+/** The last known feature access (see CapabilitiesProvider), saved so a page load can show it at once. */
+export const CAPABILITIES_STORAGE_KEY = 'viano:capabilities';
+
+/**
+ * Run on sign-out (clearAuth), e.g. to drop cached per-user reads. Registered by the modules that
+ * keep such caches, so this file needs no runtime imports.
+ */
+const authClearedListeners = new Set<() => void>();
+export function onAuthCleared(listener: () => void): () => void {
+    authClearedListeners.add(listener);
+    return () => { authClearedListeners.delete(listener); };
+}
+
 /**
  * Get current user ID from localStorage
  */
@@ -2426,6 +2518,9 @@ export function getAuthToken(): string | null {
  */
 export function clearAuth(): void {
     if (typeof window === 'undefined') return;
+    authClearedListeners.forEach(listener => listener());
+    try { sessionStorage.removeItem(BROKER_CONTEXT_STORAGE_KEY); } catch { /* storage unavailable */ }
+    try { localStorage.removeItem(CAPABILITIES_STORAGE_KEY); } catch { /* storage unavailable */ }
     localStorage.removeItem('userId');
     localStorage.removeItem('userEmail');
     localStorage.removeItem('userName');
@@ -2438,6 +2533,11 @@ export function clearAuth(): void {
  */
 export function saveAuth(loginResponse: LoginResponse): void {
     if (typeof window === 'undefined') return;
+    // A different account: never start from the previous user's saved access or brokerage lookup.
+    if (localStorage.getItem('userId') !== loginResponse.user_id) {
+        try { localStorage.removeItem(CAPABILITIES_STORAGE_KEY); } catch { /* storage unavailable */ }
+        try { sessionStorage.removeItem(BROKER_CONTEXT_STORAGE_KEY); } catch { /* storage unavailable */ }
+    }
     localStorage.setItem('userId', loginResponse.user_id);
     localStorage.setItem('userEmail', loginResponse.email);
     localStorage.setItem('userName', `${loginResponse.first_name} ${loginResponse.last_name}`);
@@ -2480,6 +2580,7 @@ export const onboardingAPI = {
     },
     getJob: (id: string, signal?: AbortSignal) => apiRequest<OnboardingJob>(`/api/property/extraction-jobs/${encodeURIComponent(id)}`, { signal }),
     retryJob: (id: string) => apiRequest<OnboardingJob>(`/api/property/extraction-jobs/${encodeURIComponent(id)}/retry`, { method: 'POST' }),
+    resolveReplacement: (id: string, improvementId: string, systemId: string) => apiRequest<DraftReview>(`/api/property/my-properties/${encodeURIComponent(id)}/pending-replacements/${encodeURIComponent(improvementId)}`, { method: 'POST', body: JSON.stringify({ system_id: systemId }) }),
     taxonomy: () => apiRequest<InterestTaxonomy>('/api/interests/taxonomy'),
     searchInterests: (q: string, category: string, offset = 0, signal?: AbortSignal) => {
         const query = new URLSearchParams({ q, offset: String(offset), limit: '25' });

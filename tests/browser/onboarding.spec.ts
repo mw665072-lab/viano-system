@@ -107,6 +107,7 @@ async function setup(page: Page, initial = draft()) {
 test('manual draft saves, resumes, and confirms once without a separate process command', async ({ page }, testInfo) => {
     const state = await setup(page)
     await page.goto(path)
+    await page.getByRole('tab', { name: 'Manual Entry' }).click()
     await page.getByRole('button', { name: 'Start a manual draft' }).click()
     await expect(page).toHaveURL(/draft=property-exact$/)
     await page.getByLabel('Homeowner name').fill('Edited Homeowner')
@@ -116,7 +117,7 @@ test('manual draft saves, resumes, and confirms once without a separate process 
     expect(state.commands.find(c => c.method === 'PATCH')?.body).toEqual({ expected_revision: 1, client_name: 'Edited Homeowner' })
     await page.reload()
     await expect(page.getByLabel('Homeowner name')).toHaveValue('Edited Homeowner')
-    await page.getByRole('button', { name: 'Confirm property', exact: true }).click()
+    await page.getByRole('button', { name: 'Confirm Property', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Property confirmed', exact: true })).toBeVisible()
     expect(state.commands.filter(c => c.pathname.endsWith('/confirm'))).toHaveLength(1)
     expect(state.commands.some(c => c.pathname.startsWith('/api/process/'))).toBe(false)
@@ -127,7 +128,7 @@ test('exact uploaded draft exposes extraction suggestions for explicit acceptanc
     const state = await setup(page)
     await page.goto(path)
     await page.getByLabel('PDF reports').setInputFiles({ name: 'report.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 test') })
-    await page.getByRole('button', { name: 'Upload & review' }).click()
+    await page.getByRole('button', { name: 'Extract Data' }).click()
     await expect(page).toHaveURL(/draft=uploaded-1$/)
     await page.getByRole('button', { name: 'Accept system' }).click()
     await page.getByText('Extracted property suggestions', { exact: true }).click()
@@ -159,7 +160,7 @@ test('quota rejection reloads committed edits and uses the new revision on a lat
     const state = await setup(page); state.deny = 'quota'
     await page.goto(`${path}?draft=property-exact`)
     await page.getByLabel('Homeowner name').fill('Saved on conflict')
-    await page.getByRole('button', { name: 'Confirm property', exact: true }).click()
+    await page.getByRole('button', { name: 'Confirm Property', exact: true }).click()
     await expect(page.getByText('Your reviewed edits are saved.', { exact: false })).toBeVisible()
     await page.getByLabel('Homeowner name').fill('Next edit')
     await page.getByRole('button', { name: 'Save draft', exact: true }).click()
@@ -170,7 +171,7 @@ test('quota rejection reloads committed edits and uses the new revision on a lat
 test('ownership transfer requires a separate explicit confirmation', async ({ page }) => {
     const state = await setup(page); state.deny = 'ownership'
     await page.goto(`${path}?draft=property-exact`)
-    await page.getByRole('button', { name: 'Confirm property', exact: true }).click()
+    await page.getByRole('button', { name: 'Confirm Property', exact: true }).click()
     const transfer = page.getByRole('button', { name: 'Confirm newer inspection & transfer' })
     await expect(transfer).toBeVisible()
     expect(state.commands.filter(c => c.pathname.endsWith('/confirm'))).toHaveLength(1)
@@ -192,8 +193,9 @@ test('failed extraction retries with a new job ID and returns reviewable suggest
 test('bulk upload keeps distinct draft IDs instead of selecting the newest draft', async ({ page }) => {
     const state = await setup(page)
     await page.goto(path)
+    await page.getByRole('tab', { name: 'Bulk Upload' }).click()
     await page.getByLabel('PDF reports').setInputFiles(['one', 'two'].map(name => ({ name: `${name}.pdf`, mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 test') })))
-    await page.getByRole('button', { name: 'Upload 2 reports' }).click()
+    await page.getByRole('button', { name: 'Confirm Selected (2)' }).click()
     const links = page.getByRole('link', { name: 'Review property', exact: true })
     await expect(links).toHaveCount(2)
     await expect(links.nth(0)).toHaveAttribute('href', `${path}?draft=uploaded-1`)
@@ -207,7 +209,8 @@ test('legacy migration is explicit and custom interests remain unverified inputs
     await expect(page.getByRole('button', { name: 'Continue with updated review' })).toBeVisible()
     expect(state.commands).toHaveLength(0)
     await page.getByRole('button', { name: 'Continue with updated review' }).click()
-    await page.getByRole('button', { name: '+ Test Team', exact: true }).click()
+    await page.getByRole('button', { name: 'Test Team', exact: true }).click()
+    await page.getByRole('button', { name: 'Add favorite team', exact: true }).click()
     await page.getByText('Add an interest that is not listed', { exact: true }).click()
     await page.getByLabel('Custom interest', { exact: true }).fill('  Neighborhood football  ')
     await page.getByRole('button', { name: 'Add custom interest' }).click()
@@ -237,7 +240,7 @@ test('confirmed properties save interests without reopening identity or processi
     const state = await setup(page, initial)
     await page.goto(`${path}?draft=property-exact`)
     await expect(page.getByLabel('Homeowner name')).toBeDisabled()
-    await page.getByRole('button', { name: '+ Test Team', exact: true }).click()
+    await page.getByRole('button', { name: 'Test Team', exact: true }).click()
     await page.getByRole('button', { name: 'Save interests', exact: true }).click()
     await expect(page.getByText('Changes saved.', { exact: true })).toBeVisible()
     expect(state.commands).toHaveLength(1)
@@ -248,9 +251,9 @@ test('confirmed properties save interests without reopening identity or processi
 test('confirmation stays confirmed when its follow-up read fails', async ({ page }) => {
     const state = await setup(page); state.confirmReadsFail = true
     await page.goto(`${path}?draft=property-exact`)
-    await page.getByRole('button', { name: 'Confirm property', exact: true }).click()
+    await page.getByRole('button', { name: 'Confirm Property', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Property confirmed', exact: true })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Confirm property', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Confirm Property', exact: true })).toHaveCount(0)
     state.confirmReadsFail = false
     await page.getByRole('button', { name: 'Check saved state', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Reminder processing', exact: true })).toBeVisible()

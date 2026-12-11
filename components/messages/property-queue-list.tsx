@@ -74,6 +74,10 @@ export function PropertyQueueList({
     })
   }, [data, search, filter])
 
+  // The summary describes what's listed: with a search or filter, only the matching properties.
+  const isFiltering = search.trim() !== "" || filter !== "All Status"
+  const filteredUpdateCount = useMemo(() => filtered.reduce((sum, p) => sum + p.pending_count, 0), [filtered])
+
   // Back to page 1 whenever the month, search or filter changes (derived, no effect needed).
   const pageKey = `${data?.month ?? ""}|${search}|${filter}`
   const [pageState, setPageState] = useState({ key: pageKey, page: 1 })
@@ -111,14 +115,19 @@ export function PropertyQueueList({
               <Skeleton className="h-4 w-48 rounded" />
             ) : data ? (
               <div className="flex flex-wrap items-center gap-1.5">
-                <p className="text-sm text-gray-600 dark:text-gray-300 mr-1">
+                <p className="text-sm text-gray-600 dark:text-gray-300 mr-1" aria-live="polite">
                   <span className="font-semibold text-gray-900 dark:text-white">
-                    {plural(data.pending_update_count, "update", "updates")}
+                    {plural(isFiltering ? filteredUpdateCount : data.pending_update_count, "update", "updates")}
                   </span>{" "}
                   across{" "}
                   <span className="font-semibold text-gray-900 dark:text-white">
-                    {plural(data.property_count, "property", "properties")}
+                    {plural(isFiltering ? filtered.length : data.property_count, "property", "properties")}
                   </span>
+                  {isFiltering && (
+                    <span className="text-gray-500 dark:text-gray-400">
+                      {" "}· showing {filtered.length} of {data.properties.length}
+                    </span>
+                  )}
                 </p>
                 {data.overdue_update_count > 0 && <OverdueBadge count={data.overdue_update_count} />}
                 {data.new_update_count > 0 && <NewBadge count={data.new_update_count} />}

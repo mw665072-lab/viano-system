@@ -6,10 +6,12 @@ import { useRouter } from 'next/navigation'
 import { ApiError, documentAPI, getFriendlyErrorMessage, onboardingAPI } from '@/lib/api'
 import { resolvePlanLimitAction, type LimitAction } from '@/lib/property-quota'
 import { buildDraftPatch, formFromReview, hasDraftEdits, inputFields, jobIsActive, label, rebaseDraft, validateDraft, validatePdf, type DraftForm, type DraftReview, type DocumentKind } from '@/lib/onboarding'
+import { ArrowLeft, Cpu, FileText, Loader2, Lock, RefreshCw, Trash2 } from 'lucide-react'
 import { PlanLimitNotice } from '@/components/billing/plan-limit-notice'
-import { IdentityFields, ImprovementFields, SystemFields, Section, Field, actionClass, selectClass } from './fields'
+import { IdentityFields, ImprovementFields, SystemFields, Section, Field, Badge, actionClass, primaryClass, selectClass } from './fields'
 import { InterestFields } from './interests'
 import { JobStatus } from './jobs'
+import { PendingReplacements } from './replacements'
 
 function errorText(error: unknown): string {
     if (error instanceof ApiError && Array.isArray(error.detail)) return error.detail.map(row => {
@@ -49,10 +51,14 @@ export function OnboardingEditor({ propertyId }: { propertyId: string }) {
         finally { if (alive.current) setEnabling(false) }
     }
     if (result?.review) return <DraftEditor key={propertyId} initial={result.review} />
-    return <div className="max-w-4xl mx-auto p-6 space-y-4"><Link href="/manage-properties?status=Draft" className="text-sm underline">Back to saved drafts</Link><Section title={legacy ? 'Continue reviewing this draft' : 'Property review'}>
-        {!result && <p role="status">Loading your saved draft…</p>}
-        {legacy ? <><p className="text-sm text-gray-500">This draft was created with the previous form. Continue to review its saved facts and previous notes in the updated form. No missing installation dates will be inferred.</p><button type="button" className={actionClass} disabled={enabling} onClick={() => void enable()}>{enabling ? 'Opening review…' : 'Continue with updated review'}</button></> : result?.error ? <><p role="alert" className="text-sm text-red-600">{errorText(result.error)}</p><button type="button" className={actionClass} onClick={() => setVersion(v => v + 1)}>Retry loading draft</button></> : null}
-    </Section></div>
+    return <div className="min-h-full bg-[#F8F9FB] dark:bg-[#0f0f0f] p-4 sm:p-6 md:pt-8 md:px-[56px] space-y-5">
+        {/* On desktop the shared page header already has the back arrow. */}
+        <Link href="/manage-properties?status=Draft" className="lg:hidden inline-flex items-center gap-1.5 text-sm font-medium text-gray-500 hover:text-gray-800 dark:hover:text-gray-200"><ArrowLeft className="w-4 h-4" />Back to saved drafts</Link>
+        <Section icon={<FileText />} title={legacy ? 'Continue reviewing this draft' : 'Property review'}>
+            {!result && <div role="status" aria-label="Loading your saved draft" className="space-y-3">{[0, 1, 2].map(i => <div key={i} className="h-11 rounded-xl bg-gray-100 dark:bg-white/5 animate-pulse" />)}</div>}
+            {legacy ? <><p className="text-sm text-gray-500">This draft was created with the previous form. Continue to review its saved facts and previous notes in the updated form. No missing installation dates will be inferred.</p><button type="button" className={primaryClass} disabled={enabling} onClick={() => void enable()}>{enabling ? 'Opening review…' : 'Continue with updated review'}</button></> : result?.error ? <><p role="alert" className="text-sm text-red-600">{errorText(result.error)}</p><button type="button" className={actionClass} onClick={() => setVersion(v => v + 1)}>Retry loading draft</button></> : null}
+        </Section>
+    </div>
 }
 
 function DraftEditor({ initial }: { initial: DraftReview }) {
@@ -69,6 +75,7 @@ function DraftEditor({ initial }: { initial: DraftReview }) {
     const [files, setFiles] = useState<File[]>([]), [kind, setKind] = useState<DocumentKind>('home_inspection')
     const [deleteId, setDeleteId] = useState<string | null>(null)
     const [uploadKey, setUploadKey] = useState(0)
+    const attachInput = useRef<HTMLInputElement>(null)
     const alive = useRef(true), readEpoch = useRef(0), refreshAfter = useRef(false)
     const dirty = hasDraftEdits(form, baseline)
     const propertyId = initial.property_id
@@ -213,42 +220,76 @@ function DraftEditor({ initial }: { initial: DraftReview }) {
     }
     const activeExtractions = review.jobs.some(job => job.kind === 'extraction' && jobIsActive(job))
     const changedFields = Object.keys(buildDraftPatch(form, baseline)).filter(key => key !== 'expected_revision') as (keyof DraftForm)[]
-    return <div className="max-w-5xl mx-auto p-4 sm:p-6 space-y-5 pb-44 sm:pb-28">
-        <div className="flex flex-wrap items-start justify-between gap-3"><div><Link href="/manage-properties?status=Draft" className="text-sm text-gray-500 underline">Back to properties</Link><h1 className="text-2xl font-bold mt-2">{review.is_draft ? 'Review property' : 'Property confirmed'}</h1><p className="text-sm text-gray-500 mt-1">{form.address || 'New property'} · {dirty ? 'Unsaved changes' : 'All changes saved'}</p></div><button type="button" className={actionClass} disabled={busy} onClick={() => void refresh()}>Check saved state</button></div>
-        {notice && <p role="status" className="rounded-xl bg-green-50 dark:bg-green-500/10 p-4 text-sm text-green-800 dark:text-green-200">{notice}</p>}
-        {error && <p role="alert" className="rounded-xl bg-red-50 dark:bg-red-500/10 p-4 text-sm text-red-700 dark:text-red-300 whitespace-pre-wrap">{error}</p>}
-        {needsReload && <p role="alert" className="text-sm text-amber-700">The saved revision needs to be reloaded before another change. Your edits are kept here. <button type="button" className="underline" disabled={busy} onClick={() => void refresh()}>Load saved revision</button></p>}
-        {conflict && <Section title="This draft changed while you were editing" description="Compare your unsaved sections with the latest saved values before continuing.">
-            {changedFields.map(key => <details key={key} className="text-sm rounded-lg bg-gray-50 dark:bg-white/5 p-3"><summary className="cursor-pointer font-medium">{label(key)}</summary><div className="grid sm:grid-cols-2 gap-3 mt-3"><div><h3 className="font-semibold">Your edits</h3><p className="whitespace-pre-wrap break-words max-h-48 overflow-auto">{describe(form[key])}</p></div><div><h3 className="font-semibold">Latest saved</h3><p className="whitespace-pre-wrap break-words max-h-48 overflow-auto">{describe(formFromReview(conflict)[key])}</p></div></div></details>)}
-            <div className="flex flex-wrap gap-3"><button type="button" className={actionClass} disabled={busy} onClick={() => { adopt(conflict); setError(null) }}>Use latest saved values</button>{conflict.is_draft && <button type="button" className={actionClass} disabled={busy} onClick={() => { adopt(conflict, rebaseDraft(form, baseline, conflict)); setError(null); setNotice('Your changed sections are kept. Review and save to replace those sections in the latest draft.') }}>Keep my changed sections</button>}</div>
-        </Section>}
-        {limit && <PlanLimitNotice action={limit} message="Your current plan does not allow confirmation of this property." note="Your reviewed edits are saved. You can return after resolving the plan limit." onPlanChanged={() => { setLimit(null); void refresh() }} />}
-        {takeover && <Section title="This property has an existing agent plan"><p className="text-sm">{takeover.message}</p><p className="text-sm text-gray-500">Confirming a newer inspection transfers the property and ends the previous agent’s active plan. Previously scheduled texts may still send.</p><div className="flex flex-wrap gap-3">{takeover.allowed && <button type="button" className={actionClass} disabled={busy || !!conflict || needsReload} onClick={() => void confirm(true)}>Confirm newer inspection & transfer</button>}<button type="button" className={actionClass} onClick={() => setTakeover(null)}>Keep reviewing</button></div></Section>}
-        {review.jobs.length > 0 && <Section title={review.is_draft ? 'Document processing' : 'Reminder processing'} description="Work continues even if you leave this page. Failed extraction can be retried, or you can enter the facts manually.">{review.jobs.filter(job => job.status !== 'retried').map(job => <JobStatus key={job.job_id} job={job} onSettled={() => void refresh()} onRetry={id => void retry(id)} disabled={busy || !!conflict || needsReload} />)}</Section>}
-        <fieldset disabled={busy} className="space-y-5">
-            <fieldset disabled={!review.is_draft} className="space-y-5">
-                <IdentityFields form={form} review={review} change={change} />
-                <Section title="Supporting reports" description="Attach reports before confirming so you can review their suggestions. Each PDF may be up to 25 MB and 300 pages; 12 documents per property.">
-                    {review.documents.map(doc => {
-                        const referenced = form.reviewed_systems.some(s => s.source_document_id === doc.document_id) || form.improvements.some(i => i.source_document_id === doc.document_id)
-                        const processing = review.jobs.some(job => job.document_id === doc.document_id && jobIsActive(job))
-                        return <div key={doc.document_id} className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 dark:border-white/10 pb-3 text-sm"><div className="min-w-0"><p className="break-all font-medium">{doc.filename}</p><p className="text-xs text-gray-500">{label(doc.doc_type)} · {referenced ? 'Linked to reviewed facts' : 'Uploaded'}</p></div><button type="button" className={`${actionClass} text-red-600`} disabled={referenced || processing} title={referenced ? 'Remove this document from reviewed facts before deleting it.' : undefined} onClick={() => setDeleteId(doc.document_id)}>Remove document</button></div>
-                    })}
-                    {deleteId && <div role="alert" className="rounded-lg bg-amber-50 dark:bg-amber-500/10 p-3 space-y-2 text-sm"><p>Remove {review.documents.find(doc => doc.document_id === deleteId)?.filename} from this property?</p><div className="flex gap-3"><button type="button" className={actionClass} onClick={() => void removeDocument()}>Confirm removal</button><button type="button" className={actionClass} onClick={() => setDeleteId(null)}>Cancel</button></div></div>}
-                    <div className="grid sm:grid-cols-2 gap-3"><Field title="Supporting report type"><select className={selectClass} value={kind} onChange={e => setKind(e.target.value as DocumentKind)}><option value="home_inspection">Home inspection</option><option value="4point">4-point inspection</option></select></Field><Field title="Attach PDFs to this property"><input key={uploadKey} type="file" accept=".pdf,application/pdf" multiple className="w-full text-sm" onChange={e => setFiles(Array.from(e.target.files ?? []))} /></Field></div>
-                    <button type="button" className={actionClass} disabled={!files.length || !!conflict || needsReload} onClick={() => void upload()}>Save changes & upload reports</button>
-                </Section>
-                <SystemFields form={form} review={review} change={change} />
-                <ImprovementFields form={form} review={review} change={change} />
+    const openAttach = () => {
+        document.getElementById('supporting-reports')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        attachInput.current?.click()
+    }
+    const blocked = busy || !!conflict || needsReload
+    const status = busy ? 'Saving…' : dirty ? 'Unsaved changes' : review.is_draft ? 'All changes saved' : 'Property confirmed'
+    return <div className="min-h-full bg-[#F8F9FB] dark:bg-[#0f0f0f] flex flex-col">
+        <div className="flex-1 w-full p-4 sm:p-6 md:pt-8 md:px-[56px] space-y-5 pb-8">
+            <div className="flex flex-wrap items-start lg:items-center justify-between gap-3">
+                <div className="min-w-0">
+                    {/* On desktop the shared page header shows the back arrow and title, so only the status line stays visible. */}
+                    <Link href="/manage-properties?status=Draft" className="lg:hidden inline-flex items-center gap-1.5 text-sm font-medium text-gray-500 hover:text-gray-800 dark:hover:text-gray-200"><ArrowLeft className="w-4 h-4" />Back to properties</Link>
+                    <h1 className="mt-2 lg:sr-only text-2xl sm:text-[28px] font-bold text-gray-900 dark:text-white">{review.is_draft ? 'Review property' : 'Property confirmed'}</h1>
+                    <p className="mt-1 lg:mt-0 text-sm text-gray-500 dark:text-gray-400 break-words">{[form.address, form.city, form.state].filter(Boolean).join(', ') || 'New property'}
+                        <span className={`ml-2 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${dirty ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'}`}>{status}</span></p>
+                </div>
+                <button type="button" className={actionClass} disabled={busy} onClick={() => void refresh()}><RefreshCw className="w-4 h-4" />Check saved state</button>
+            </div>
+            {notice && <p role="status" className="rounded-2xl border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-200">{notice}</p>}
+            {error && <p role="alert" className="rounded-2xl border border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-300 whitespace-pre-wrap">{error}</p>}
+            {needsReload && <p role="alert" className="rounded-2xl bg-amber-50 dark:bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-300">The saved revision needs to be reloaded before another change. Your edits are kept here. <button type="button" className="underline font-medium" disabled={busy} onClick={() => void refresh()}>Load saved revision</button></p>}
+            {conflict && <Section title="This draft changed while you were editing" description="Compare your unsaved sections with the latest saved values before continuing.">
+                {changedFields.map(key => <details key={key} className="text-sm rounded-xl bg-gray-50 dark:bg-white/5 p-3"><summary className="cursor-pointer font-medium">{label(key)}</summary><div className="grid sm:grid-cols-2 gap-3 mt-3"><div><h3 className="font-semibold">Your edits</h3><p className="whitespace-pre-wrap break-words max-h-48 overflow-auto">{describe(form[key])}</p></div><div><h3 className="font-semibold">Latest saved</h3><p className="whitespace-pre-wrap break-words max-h-48 overflow-auto">{describe(formFromReview(conflict)[key])}</p></div></div></details>)}
+                <div className="flex flex-wrap gap-3"><button type="button" className={actionClass} disabled={busy} onClick={() => { adopt(conflict); setError(null) }}>Use latest saved values</button>{conflict.is_draft && <button type="button" className={actionClass} disabled={busy} onClick={() => { adopt(conflict, rebaseDraft(form, baseline, conflict)); setError(null); setNotice('Your changed sections are kept. Review and save to replace those sections in the latest draft.') }}>Keep my changed sections</button>}</div>
+            </Section>}
+            {limit && <PlanLimitNotice action={limit} message="Your current plan does not allow confirmation of this property." note="Your reviewed edits are saved. You can return after resolving the plan limit." onPlanChanged={() => { setLimit(null); void refresh() }} />}
+            {takeover && <Section title="This property has an existing agent plan"><p className="text-sm">{takeover.message}</p><p className="text-sm text-gray-500">Confirming a newer inspection transfers the property and ends the previous agent’s active plan. Previously scheduled texts may still send.</p><div className="flex flex-wrap gap-3">{takeover.allowed && <button type="button" className={primaryClass} disabled={blocked} onClick={() => void confirm(true)}>Confirm newer inspection & transfer</button>}<button type="button" className={actionClass} onClick={() => setTakeover(null)}>Keep reviewing</button></div></Section>}
+            {!review.is_draft && <PendingReplacements propertyId={propertyId} review={review} onResolved={next => adopt(next)} />}
+            {review.jobs.length > 0 && <Section icon={<Cpu />} title={review.is_draft ? 'Document processing' : 'Reminder processing'} description={review.is_draft ? 'Reading the client details from the report. Work continues even if you leave this page; you can also enter them manually.' : 'Viano reads the systems from the reports and plans the reminders in the background. You can leave this page.'}>{review.jobs.filter(job => job.status !== 'retried').map(job => <JobStatus key={job.job_id} job={job} onSettled={() => void refresh()} onRetry={id => void retry(id)} disabled={blocked} />)}</Section>}
+            <fieldset disabled={busy} className="space-y-5 min-w-0">
+                <fieldset disabled={!review.is_draft} className="space-y-5 min-w-0">
+                    <IdentityFields form={form} review={review} change={change} onUploadPdf={review.is_draft && review.documents.length === 0 ? openAttach : undefined} />
+                    <ImprovementFields form={form} review={review} change={change} />
+                    {/* Systems are read from the reports after confirmation. Drafts whose systems were
+                        accepted in the earlier review flow keep them visible so they are never dropped silently. */}
+                    {form.reviewed_systems.length > 0 && <SystemFields form={form} review={review} change={change} />}
+                    <Section id="supporting-reports" icon={<FileText />} title="Supporting reports" description="Systems and reminders are read from these reports in the background after you confirm. Each PDF may be up to 25 MB and 300 pages; 12 documents per property."
+                        badges={review.documents.length > 0 ? <Badge>{review.documents.length} of 12</Badge> : undefined}>
+                        {review.documents.map(doc => {
+                            const referenced = form.reviewed_systems.some(s => s.source_document_id === doc.document_id) || form.improvements.some(i => i.source_document_id === doc.document_id)
+                            const processing = review.jobs.some(job => job.document_id === doc.document_id && jobIsActive(job))
+                            return <div key={doc.document_id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-200 dark:border-white/10 p-3 text-sm">
+                                <div className="flex items-center gap-3 min-w-0"><div className="w-9 h-9 rounded-full bg-orange-50 dark:bg-orange-500/15 flex items-center justify-center flex-shrink-0"><FileText className="w-4 h-4 text-[#E8730A]" /></div><div className="min-w-0"><p className="break-all font-medium text-gray-900 dark:text-white">{doc.filename}</p><p className="text-xs text-gray-500">{label(doc.doc_type)} · {processing ? 'Processing…' : referenced ? 'Linked to reviewed facts' : 'Uploaded'}</p></div></div>
+                                <button type="button" className={`${actionClass} text-red-600 dark:text-red-400`} disabled={referenced || processing} title={referenced ? 'Remove this document from reviewed facts before deleting it.' : undefined} onClick={() => setDeleteId(doc.document_id)}><Trash2 className="w-4 h-4" />Remove document</button>
+                            </div>
+                        })}
+                        {deleteId && <div role="alert" className="rounded-2xl bg-amber-50 dark:bg-amber-500/10 p-4 space-y-3 text-sm"><p>Remove {review.documents.find(doc => doc.document_id === deleteId)?.filename} from this property?</p><div className="flex gap-3"><button type="button" className={actionClass} onClick={() => void removeDocument()}>Confirm removal</button><button type="button" className={actionClass} onClick={() => setDeleteId(null)}>Cancel</button></div></div>}
+                        <div className="grid sm:grid-cols-2 gap-3">
+                            <Field title="Supporting report type"><select className={selectClass} value={kind} onChange={e => setKind(e.target.value as DocumentKind)}><option value="home_inspection">Home inspection</option><option value="4point">4-point inspection</option></select></Field>
+                            <Field title="Attach PDFs to this property"><input ref={attachInput} key={uploadKey} type="file" accept=".pdf,application/pdf" multiple className="w-full text-sm text-gray-600 dark:text-gray-300 file:mr-3 file:h-11 file:rounded-xl file:border-0 file:bg-orange-50 dark:file:bg-orange-500/15 file:px-4 file:text-sm file:font-medium file:text-[#C45F08] dark:file:text-orange-300" onChange={e => setFiles(Array.from(e.target.files ?? []))} /></Field>
+                        </div>
+                        <button type="button" className={actionClass} disabled={!files.length || !!conflict || needsReload} onClick={() => void upload()}>Save changes & upload reports</button>
+                    </Section>
+                </fieldset>
+                <InterestFields values={form.interests} onChange={values => change({ interests: values })} />
             </fieldset>
-            <InterestFields values={form.interests} onChange={values => change({ interests: values })} />
-        </fieldset>
-        {review.system_preview.length > 0 && <Section title="Saved system preview" description="This reflects saved facts. Save your latest edits to update the preview."><div className="space-y-2">{review.system_preview.map(system => <p key={system.system_key} className="text-sm">{label(system.system_type)} {system.name} · {system.current_age == null ? 'Age unknown' : `Approximately ${Math.round(system.current_age * 10) / 10} years old`}{system.age_anchor_precision === 'year' ? ' · Based on installation year' : ''}</p>)}</div></Section>}
-        <div className="sticky bottom-0 z-20 rounded-2xl border border-gray-200 dark:border-white/10 bg-white/95 dark:bg-[#1a1a1a]/95 backdrop-blur p-4 shadow-lg flex flex-wrap items-center gap-3">
-            <span role="status" className="mr-auto text-sm text-gray-500">{busy ? 'Saving…' : dirty ? 'You have unsaved changes' : review.is_draft ? 'Draft saved' : 'Property confirmed'}</span>
-            <button type="button" className={actionClass} disabled={busy || !!conflict || needsReload} onClick={() => void save()}>{review.is_draft ? 'Save draft' : 'Save interests'}</button>
-            <button type="button" className={actionClass} disabled={busy || !!conflict || needsReload} onClick={() => void save(true)}>Save & exit</button>
-            {review.is_draft ? <button type="button" className={`${actionClass} bg-[#E8730A] text-white hover:bg-[#d1670a]`} disabled={busy || !!conflict || needsReload || activeExtractions || !!takeover} onClick={() => void confirm()}>{activeExtractions ? 'Waiting for extraction…' : 'Confirm property'}</button> : <Link href="/manage-properties" className={actionClass}>View properties</Link>}
+            {review.system_preview.length > 0 && <Section title="Saved system preview" description="This reflects saved facts. Save your latest edits to update the preview."><div className="space-y-2">{review.system_preview.map(system => <p key={system.system_key} className="text-sm">{label(system.system_type)} {system.name} · {system.current_age == null ? 'Age unknown' : `Approximately ${Math.round(system.current_age * 10) / 10} years old`}{system.age_anchor_precision === 'year' ? ' · Based on installation year' : ''}</p>)}</div></Section>}
+        </div>
+        <div className="sticky bottom-0 z-20 border-t border-gray-200 dark:border-white/10 bg-white/95 dark:bg-[#1a1a1a]/95 backdrop-blur px-4 sm:px-6 md:px-[56px] py-3 sm:py-4">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <p className="hidden lg:flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400"><Lock className="w-4 h-4 flex-shrink-0" />Interests drive outreach suggestions only. They never affect listings or pricing.</p>
+                <span role="status" className="text-sm text-gray-500 dark:text-gray-400 lg:sr-only">{status}</span>
+                <div className="flex flex-wrap items-center gap-2 ml-auto">
+                    <button type="button" className="rounded-xl px-3 py-2.5 text-sm font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/10 disabled:opacity-50" disabled={blocked} onClick={() => void save()}>{busy && <Loader2 className="inline w-4 h-4 mr-1 animate-spin" />}{review.is_draft ? 'Save draft' : 'Save interests'}</button>
+                    <button type="button" className="rounded-xl px-3 py-2.5 text-sm font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/10 disabled:opacity-50" disabled={blocked} onClick={() => void save(true)}>Save & exit</button>
+                    {review.is_draft
+                        ? <button type="button" className={`${primaryClass} px-6 py-3`} disabled={blocked || activeExtractions || !!takeover} onClick={() => void confirm()}>{activeExtractions ? 'Waiting for extraction…' : 'Confirm Property'}</button>
+                        : <Link href="/manage-properties" className={`${primaryClass} px-6 py-3`}>View properties</Link>}
+                </div>
+            </div>
         </div>
     </div>
 }

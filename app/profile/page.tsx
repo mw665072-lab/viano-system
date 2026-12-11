@@ -1,6 +1,8 @@
 "use client"
 
 import React, { useState, useEffect, useCallback, useRef } from "react"
+import { fetchCurrentUser, formatPhone, formatUserRole, updateCurrentUser } from "@/lib/current-user"
+import { fetchBillingStatus, fetchUserProcesses, fetchUserProperties } from "@/lib/dashboard-data"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { StatusBadge } from "@/components/ui/status-badge"
@@ -55,7 +57,7 @@ export default function ProfilePage() {
 
   const [profile, setProfile] = useState<ProfileData>({
     name: "",
-    role: "Property Evaluation Specialist",
+    role: "",
     email: "",
     phone: "",
     avatar: "",
@@ -139,6 +141,7 @@ export default function ProfilePage() {
   });
 
   useEffect(() => {
+    let live = true;
     const fetchData = async () => {
       try {
         setIsLoading(true);
@@ -152,12 +155,30 @@ export default function ProfilePage() {
           return;
         }
 
-        // 1. Fetch User Profile from API
-        const userData: UserResponse = await authAPI.getUser();
+        // One request per endpoint, in parallel. A request already in flight (the sidebar's user
+        // read, StrictMode's second effect run) is joined instead of sent again.
+        const [userData, processesData, propertiesData, billingData]: [
+          UserResponse, ProcessSummaryResponse[], PropertyResponse[], BillingStatusResponse | null,
+        ] = await Promise.all([
+          fetchCurrentUser(true),
+          fetchUserProcesses().catch(() => {
+            if (live) console.log('No processes found or error fetching processes');
+            return [];
+          }),
+          fetchUserProperties().catch(() => {
+            if (live) console.log('No properties found or error fetching properties');
+            return [];
+          }),
+          fetchBillingStatus().catch((e: unknown) => {
+            if (live) console.log('Error fetching billing status:', e);
+            return null;
+          }),
+        ]);
+        if (!live) return;
 
         setProfile({
           name: `${userData.first_name || ''} ${userData.last_name || ''}`.trim() || 'User',
-          role: userData.role || 'Property Evaluation Specialist',
+          role: formatUserRole(userData.role),
           email: userData.email || '',
           phone: userData.mobile_number || 'Not provided',
           avatar: '',
@@ -171,24 +192,6 @@ export default function ProfilePage() {
           last_name: userData.last_name || '',
           mobile_number: userData.mobile_number || '',
         });
-
-        // 2. Fetch User Processes from API
-        let processesData: ProcessSummaryResponse[] = [];
-        try {
-          processesData = await processAPI.getUserProcesses();
-        } catch (e) {
-          console.log('No processes found or error fetching processes');
-          processesData = [];
-        }
-
-        // 3. Fetch User Properties to get property names
-        let propertiesData: PropertyResponse[] = [];
-        try {
-          propertiesData = await propertyAPI.getUserProperties();
-        } catch (e) {
-          console.log('No properties found or error fetching properties');
-          propertiesData = [];
-        }
 
         // Create a map of property_id to the MOST RECENT process record
         const latestProcessMap = new Map<string, ProcessSummaryResponse>();
@@ -236,23 +239,19 @@ export default function ProfilePage() {
           { label: "PROCESSING", value: String(inProgressCount), trend: null, trendColor: null, indicator: "bg-blue-500" },
         ]);
 
-        // 5. Fetch Billing Status
-        try {
-          const billingData = await billingAPI.getStatus();
-          setBillingStatus(billingData);
-        } catch (e) {
-          console.log('Error fetching billing status:', e);
-        }
+        if (billingData) setBillingStatus(billingData);
 
       } catch (err) {
+        if (!live) return;
         console.error("Failed to fetch data from API:", err);
         setError(getFriendlyErrorMessage(err, 'Failed to load profile data'));
       } finally {
-        setIsLoading(false);
+        if (live) setIsLoading(false);
       }
     };
 
     fetchData();
+    return () => { live = false; };
   }, []);
 
   // Use ref to track if there are active audits (avoids stale closure)
@@ -472,6 +471,7 @@ export default function ProfilePage() {
       if (typeof window !== 'undefined') {
         localStorage.setItem('userName', `${updatedUser.first_name || ''} ${updatedUser.last_name || ''}`.trim());
       }
+      updateCurrentUser(user => ({ ...user, first_name: updatedUser.first_name, last_name: updatedUser.last_name }));
 
       setIsEditModalOpen(false);
     } catch (err) {
@@ -554,6 +554,7 @@ export default function ProfilePage() {
       if (typeof window !== 'undefined') {
         localStorage.setItem('userName', `${result.user.first_name || ''} ${result.user.last_name || ''}`.trim());
       }
+      updateCurrentUser(() => result.user);
 
       // If the agent had already consented, re-affirm consent for the new number. An
       // affirmative re-consent also clears any prior Twilio STOP, so alerts resume on the
@@ -671,6 +672,7 @@ export default function ProfilePage() {
         const result = await authAPI.verifyEmailOTP({ code: otpModal.otp });
         if (result.email_verified) {
           setProfile(prev => ({ ...prev, emailVerified: true }));
+          updateCurrentUser(user => ({ ...user, email_verified: true }));
           closeOtpModal();
         } else {
           setOtpModal(prev => ({
@@ -683,6 +685,7 @@ export default function ProfilePage() {
         const result = await authAPI.verifyPhoneOTP({ code: otpModal.otp });
         if (result.phone_verified) {
           setProfile(prev => ({ ...prev, phoneVerified: true }));
+          updateCurrentUser(user => ({ ...user, phone_verified: true }));
           closeOtpModal();
         } else {
           setOtpModal(prev => ({
@@ -704,7 +707,7 @@ export default function ProfilePage() {
   // Loading state
   if (isLoading) {
     return (
-      <div className="min-h-screen">
+      <div className="min-h-full">
         <div className="px-4 sm:px-6 lg:px-10 pb-8">
           <div className="flex flex-col lg:flex-row gap-6">
             {/* Left Column */}
@@ -796,7 +799,7 @@ export default function ProfilePage() {
   // Error state
   if (error) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
+      <div className="min-h-full bg-background flex items-center justify-center">
         <div className="bg-red-50 border border-red-200 rounded-2xl p-8 max-w-md text-center">
           <p className="text-red-700 font-medium mb-4">{error}</p>
           <Button
@@ -810,7 +813,7 @@ export default function ProfilePage() {
   }
 
   return (
-    <div className="min-h-screen">
+    <div className="min-h-full">
       {/* Main Content Area */}
       <div className="relative">
         {/* Content */}
@@ -848,10 +851,12 @@ export default function ProfilePage() {
                     {/* Info Section */}
                     <div className="flex-1 text-center sm:text-left">
                       <h2 className="text-2xl sm:text-3xl font-bold text-gray-900 dark:text-white">{profile.name}</h2>
-                      <p className="text-gray-500 dark:text-gray-400 mt-1">{profile.role}</p>
+                      {profile.role && <p className="text-gray-500 dark:text-gray-400 mt-1">{profile.role}</p>}
 
                       {/* Contact Grid */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6 mt-6">
+                      {/* Email and phone each get a full row until there's room for both side by side,
+                          so a long email wraps at "@" instead of mid-word. */}
+                      <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 xl:gap-6 mt-6">
                         <div>
                           <div className="flex items-center justify-between">
                             <p className="text-xs font-medium text-gray-400 uppercase tracking-wider">EMAIL</p>
@@ -870,7 +875,9 @@ export default function ProfilePage() {
                               </button>
                             )}
                           </div>
-                          <p className="text-sm text-gray-900 dark:text-white mt-1 break-all">{profile.email}</p>
+                          <p className="text-sm text-gray-900 dark:text-white mt-1 [overflow-wrap:anywhere]">
+                            {profile.email.includes('@') ? <>{profile.email.slice(0, profile.email.indexOf('@'))}<wbr />{profile.email.slice(profile.email.indexOf('@'))}</> : profile.email}
+                          </p>
                         </div>
                         <div>
                           <div className="flex items-center justify-between">
@@ -890,7 +897,7 @@ export default function ProfilePage() {
                               </button>
                             )}
                           </div>
-                          <p className="text-sm text-gray-900 dark:text-white mt-1">{profile.phone}</p>
+                          <p className="text-sm text-gray-900 dark:text-white mt-1">{formatPhone(profile.phone) || profile.phone}</p>
                         </div>
                       </div>
 
