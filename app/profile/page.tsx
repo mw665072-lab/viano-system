@@ -18,6 +18,7 @@ import { OTPInput } from "@/components/ui/otp-input"
 import { UpgradeModal } from "@/components/billing/upgrade-modal"
 import { PhoneInput, Country, DEFAULT_COUNTRY, toE164, isValidPhone, parsePhone } from "@/components/ui/phone-input"
 import { useSmsConsent } from "@/common/sms-consent/sms-consent-provider"
+import { ProfileMoreMobile } from "@/common/mobile-shell/profile-more"
 
 interface ProfileData {
   name: string;
@@ -1249,6 +1250,7 @@ export default function ProfilePage() {
 
               </div>
             </div>
+            <ProfileMoreMobile />
           </div>
         </div>
       </div>

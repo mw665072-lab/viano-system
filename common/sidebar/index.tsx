@@ -3,11 +3,11 @@ import { Home, Building2, User, LogOut, Shield, Lock, LayoutDashboard, MessageSq
 import { useRouter, usePathname } from 'next/navigation';
 import { clearAuth, getStoredUserInfo } from '@/lib/api';
 import { useCapabilities } from '@/components/billing/capabilities';
+import { usePlanUpgrade } from '@/components/billing/use-plan-upgrade';
 import { getBrokerContext } from '@/lib/brokerages';
 import { formatUserRole, useCurrentUser } from '@/lib/current-user';
 import { ThemeToggle } from '@/common/theme/theme-toggle';
 import { useSmsConsent } from '@/common/sms-consent/sms-consent-provider';
-import { UpgradeModal } from '@/components/billing/upgrade-modal';
 import Image from 'next/image';
 import { useState, useEffect, useRef } from 'react';
 
@@ -25,9 +25,9 @@ export default function Sidebar({ onClose }: SidebarProps) {
   const userRole = formatUserRole(currentUser?.role);
   const [menuOpen, setMenuOpen] = useState(false);
   const { fundingSource, brokerageName } = useCapabilities();
-  const [brokerAdmin, setBrokerAdmin] = useState(false);
   const [lockedHint, setLockedHint] = useState<string | null>(null);
-  const [upgradeOpen, setUpgradeOpen] = useState(false);
+  // Upgrade Plan: routes like everywhere else and hides on the top plan.
+  const { upgrade: handleUpgrade, brokerAdmin, label: upgradeLabel, isTopPlan, modal: upgradeModal } = usePlanUpgrade();
 
   // Text-alerts (TCPA SMS consent) â€” shared context so the sidebar and profile
   // toggles stay in lockstep in real time.
@@ -46,17 +46,11 @@ export default function Sidebar({ onClose }: SidebarProps) {
   useEffect(() => {
     let active = true;
     getBrokerContext().then(
-      membership => { if (active) { setBrokerMember(Boolean(membership)); setBrokerAdmin(Boolean(membership?.can_manage)); } },
-      () => { if (active) { setBrokerMember(false); setBrokerAdmin(false); } },
+      membership => { if (active) setBrokerMember(Boolean(membership)); },
+      () => { if (active) setBrokerMember(false); },
     );
     return () => { active = false; };
   }, [pathname]);
-
-  const handleUpgrade = () => {
-    if (brokerAdmin) router.push('/broker/plans');
-    else if (fundingSource === 'brokerage') router.push('/profile');
-    else setUpgradeOpen(true);
-  };
 
   const menuItems = [
     ...(brokerMember ? [{ id: 'broker', label: 'Brokerage', icon: Building2, href: '/broker' }] : []),
@@ -186,18 +180,18 @@ export default function Sidebar({ onClose }: SidebarProps) {
           })}
         </nav>
 
-        {fundingSource === 'brokerage' && <p className="mt-4 px-2 text-xs text-gray-400">Paid access provided by {brokerageName}. Ask your administrator to adjust your allocation.</p>}
-        {/* Upgrade CTA â€” routes to the full plans page */}
-        <div className="mt-8">
+        {/* Upgrade Plan, right under the links: opens the plans. Nothing to offer on the top plan. */}
+        {!isTopPlan && (
           <button
             type="button"
             onClick={handleUpgrade}
-            className="w-full flex items-center justify-center gap-2 rounded-xl px-4 py-3 bg-[#E8730A] hover:bg-[#d1670a] transition-colors text-sm font-semibold text-white"
+            className="mt-[22px] h-11 w-full flex items-center justify-center gap-2 rounded-xl px-4 bg-primary hover:bg-primary-strong transition-colors text-sm font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
           >
-            <Sparkles size={18} className="flex-shrink-0" />
-            {brokerAdmin ? 'Brokerage plans' : fundingSource === 'brokerage' ? 'Covered by brokerage' : 'Upgrade Plan'}
+            <Sparkles size={18} className="flex-shrink-0" aria-hidden="true" />
+            {upgradeLabel}
           </button>
-        </div>
+        )}
+        {fundingSource === 'brokerage' && <p className="mt-4 px-2 text-xs text-gray-400">Paid access provided by {brokerageName}. Ask your administrator to adjust your allocation.</p>}
       </div>
 
       {/* Bottom Section - Profile card (hover or click to reveal menu) */}
@@ -300,7 +294,7 @@ export default function Sidebar({ onClose }: SidebarProps) {
         </div>
       </div>
 
-      <UpgradeModal open={upgradeOpen} onClose={() => setUpgradeOpen(false)} />
+      {upgradeModal}
     </div>
   );
 }

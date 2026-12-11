@@ -6,9 +6,13 @@ import { type ReactNode, Suspense, useState, useEffect } from "react";
 import Navbar from "../navbar";
 import Sidebar from "../sidebar";
 import { PageHeader } from "../header";
+import { MobileTabBar, MobileTopBar } from "../mobile-shell";
 import { isAuthenticated, loginUrlFor } from "@/lib/api";
 import { pageMetaFor } from "@/lib/page-meta";
 
+
+/** Pages that set their own padding (the dashboard's spacing differs on phones and desktop). */
+const SELF_PADDED = ["/dashboard"];
 
 interface LayoutProps {
     children: ReactNode;
@@ -63,32 +67,40 @@ const Layout = ({ children }: LayoutProps) => {
                     <Sidebar />
                 </div>
 
-                {/* Mobile sidebar overlay */}
+                {/* Tablet sidebar overlay (768–1023px); phones use the tab bar instead */}
                 {isSidebarOpen && (
                     <>
                         <div
-                            className="fixed inset-0 bg-black/50 z-40 lg:hidden"
+                            className="fixed inset-0 bg-black/50 z-40 hidden md:block lg:hidden"
                             onClick={() => setIsSidebarOpen(false)}
                         />
-                        <div className="fixed left-0 top-0 bottom-0 z-50 lg:hidden">
+                        <div className="fixed left-0 top-0 bottom-0 z-50 hidden md:block lg:hidden">
                             <Sidebar onClose={() => setIsSidebarOpen(false)} />
                         </div>
                     </>
                 )}
 
                 <div className="flex-1 flex flex-col overflow-hidden">
-                    {pathname === "/" ? (
-                        <Navbar onToggleSidebar={toggleSidebar} />
-                    ) : (
-                        <Suspense fallback={<PageHeader meta={pageMetaFor(pathname)} isProfilePage={pathname === "/profile"} onToggleSidebar={toggleSidebar} />}>
-                            <ShellHeader pathname={pathname} onToggleSidebar={toggleSidebar} />
-                        </Suspense>
-                    )}
-                    <main className={`flex-1 overflow-y-auto w-full ${pathname === "/manage-properties/add-properties"
+                    {/* Phones: the brand bar. 768px and up: the page header. */}
+                    <MobileTopBar meta={pageMetaFor(pathname)} />
+                    <div className="hidden md:contents">
+                        {pathname === "/" ? (
+                            <Navbar onToggleSidebar={toggleSidebar} />
+                        ) : (
+                            <Suspense fallback={<PageHeader meta={pageMetaFor(pathname)} isProfilePage={pathname === "/profile"} onToggleSidebar={toggleSidebar} />}>
+                                <ShellHeader pathname={pathname} onToggleSidebar={toggleSidebar} />
+                            </Suspense>
+                        )}
+                    </div>
+                    {/* The only scrolling area; on phones it sits between the top bar and the tab bar. */}
+                    <main className={`mobile-scroll relative flex-1 overflow-y-auto w-full ${pathname === "/manage-properties/add-properties"
                         ? "bg-white dark:bg-[#1a1a1a]"
-                        : "bg-[#F8F9FB] dark:bg-[#0f0f0f] px-4 md:px-6 lg:px-8 py-4"}`}>
+                        : SELF_PADDED.includes(pathname)
+                            ? "bg-page"
+                            : "bg-[#F8F9FB] dark:bg-[#0f0f0f] px-4 md:px-6 lg:px-8 py-4"}`}>
                         {children}
                     </main>
+                    <MobileTabBar pathname={pathname} />
                 </div>
             </div>
         </div>

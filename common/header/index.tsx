@@ -71,7 +71,7 @@ interface PageHeaderProps {
 }
 
 /** Stored name first (instant), then the shared /api/auth/user/me answer (no extra request). */
-function useUserName() {
+export function useUserName() {
     const [storedName] = useState(() => getStoredUserInfo().name ?? "")
     const { data: user, isLoading } = useCurrentUser()
     const fullName = (user ? `${user.first_name ?? ""} ${user.last_name ?? ""}`.trim() : "") || storedName

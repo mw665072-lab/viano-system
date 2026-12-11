@@ -1,6 +1,6 @@
 "use client"
 
-import { billingAPI, processAPI, propertyAPI, type PropertyOpportunitiesResponse } from "./api"
+import { billingAPI, outreachAPI, processAPI, propertyAPI, type PropertyOpportunitiesResponse } from "./api"
 import { fetchShared, useSharedRequest } from "./shared-request"
 
 /**
@@ -14,6 +14,10 @@ export const DASHBOARD_KEYS = {
   requiringAction: "property:requiring-action",
   scheduledAlerts: "property:scheduled-alerts",
   opportunities: "property:opportunities",
+  /** `month` is "YYYY-MM"; "current" lets the server pick this month (Eastern time). */
+  outreachMonth: (month: string) => `outreach:month:${month}`,
+  outreachContacted: "outreach:contacted",
+  billing: "billing:status",
 } as const
 
 export const useUploadQuotaData = () => useSharedRequest(DASHBOARD_KEYS.quota, propertyAPI.getBulkUploadQuota)
@@ -29,6 +33,16 @@ export const useScheduledAlerts = () => useSharedRequest(DASHBOARD_KEYS.schedule
 export const useOpportunities = (enabled = true) =>
   useSharedRequest<PropertyOpportunitiesResponse>(enabled ? DASHBOARD_KEYS.opportunities : null, propertyAPI.getOpportunities)
 
+/** The monthly message queue (pure database read). Omit `month` for the current month. */
+export const useOutreachMonth = (month?: string | null, enabled = true) =>
+  useSharedRequest(enabled ? DASHBOARD_KEYS.outreachMonth(month || "current") : null, () => outreachAPI.getMonth(month || undefined))
+
+/** Recently contacted (marked sent), newest first. */
+export const useOutreachContacted = () => useSharedRequest(DASHBOARD_KEYS.outreachContacted, () => outreachAPI.getContacted(50))
+
+/** Plan, plan name and limits. The same cache entry as fetchBillingStatus. */
+export const useBillingStatus = () => useSharedRequest(DASHBOARD_KEYS.billing, billingAPI.getStatus)
+
 /**
  * Page-load reads that are joined while in flight but never reused once answered: React StrictMode's
  * second effect run, or two components loading together, send one request, and every later load
@@ -37,7 +51,7 @@ export const useOpportunities = (enabled = true) =>
 const JOIN_IN_FLIGHT = 0
 export const fetchUserProperties = () => fetchShared("property:my-properties", propertyAPI.getUserProperties, JOIN_IN_FLIGHT)
 export const fetchUserProcesses = () => fetchShared("process:my-processes", processAPI.getUserProcesses, JOIN_IN_FLIGHT)
-export const fetchBillingStatus = () => fetchShared("billing:status", billingAPI.getStatus, JOIN_IN_FLIGHT)
+export const fetchBillingStatus = () => fetchShared(DASHBOARD_KEYS.billing, billingAPI.getStatus, JOIN_IN_FLIGHT)
 
 /** A readable message for a failed dashboard read. */
 export function errorMessage(error: unknown, fallback = "Failed to load"): string {
