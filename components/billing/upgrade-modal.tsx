@@ -28,7 +28,7 @@ const PLAN_ICONS: Record<PlanSlug, React.ComponentType<{ size?: number; classNam
 /** Extra plan features, listed after the property limit every card shows. */
 const PLAN_META: Record<PlanSlug, { popular?: boolean; features?: string[] }> = {
   core: {},
-  pro: { popular: true, features: ["Priority support", "Advanced reporting"] },
+  pro: { popular: true, features: ["Priority support"] },
   elite: {},
 }
 

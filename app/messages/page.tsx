@@ -10,7 +10,7 @@ import {
 } from "@/lib/api"
 import { isValidMonth } from "@/lib/outreach-dates"
 import { useKeyedRequest } from "@/lib/use-keyed-request"
-import { MessageCard } from "@/components/messages/message-card"
+import { MessageCard, permitCheckKey } from "@/components/messages/message-card"
 import { MonthlyTimeline } from "@/components/messages/monthly-timeline"
 import { PropertyQueueList } from "@/components/messages/property-queue-list"
 import { PropertyUpdatesPanel } from "@/components/messages/property-updates-panel"
@@ -73,7 +73,7 @@ function MessagesQueue() {
     const item = propertyReq.data?.items.find((i) => i.item_id === itemId)
       ?? monthReq.data?.items?.find((i) => i.item_id === itemId)
       ?? monthReq.data?.overdue_items?.find((i) => i.item_id === itemId)
-    return item ? { overdue: item.overdue, isNew: item.new, verificationBasis: item.verification?.basis ?? null } : undefined
+    return item ? { overdue: item.overdue, isNew: item.new, permitCheck: permitCheckKey(item) } : undefined
   }, [propertyReq.data, monthReq.data, itemId])
 
   const detailOpen = !!propertyId

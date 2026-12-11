@@ -10,8 +10,9 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { ArrowLeft, ChevronRight, Loader2, CheckCircle, XCircle, Mail, Smartphone } from "lucide-react"
 import Image from "next/image"
 import { authAPI, processAPI, propertyAPI, billingAPI, UserResponse, ProcessSummaryResponse, PropertyResponse, BillingStatusResponse, UpdateUserRequest, getCurrentUserId, SMS_CONSENT_TEXT, getFriendlyErrorMessage } from "@/lib/api"
-import { usedProperties } from "@/lib/property-quota"
-import { CreditCard, ExternalLink, ShieldCheck, Zap, MessageSquare, AlertTriangle, Clock } from "lucide-react"
+import { messagesPausedNotice, usedProperties } from "@/lib/property-quota"
+import { PlanLimitNotice } from "@/components/billing/plan-limit-notice"
+import { CreditCard, ExternalLink, ShieldCheck, Zap, MessageSquare, AlertTriangle } from "lucide-react"
 import { Input } from "@/components/ui/input"
 import { OTPInput } from "@/components/ui/otp-input"
 import { UpgradeModal } from "@/components/billing/upgrade-modal"
@@ -331,6 +332,13 @@ export default function ProfilePage() {
       console.error('Profile Polling: Error refreshing data', err);
     }
   }, []);
+
+  // /profile#billing (e.g. from a disabled "Add New Property"): scroll to billing once it renders.
+  useEffect(() => {
+    if (!isLoading && window.location.hash === '#billing') {
+      document.getElementById('billing')?.scrollIntoView({ block: 'start' });
+    }
+  }, [isLoading]);
 
   // Always running polling - checks ref for active audits
   useEffect(() => {
@@ -1051,13 +1059,27 @@ export default function ProfilePage() {
                 </Card>
 
                 {/* Subscription & Billing Container */}
-                <Card className="p-6 rounded-3xl">
+                <Card id="billing" className="p-6 rounded-3xl scroll-mt-4">
                   <div className="flex items-center justify-between mb-6">
                     <h2 className="text-xl font-bold text-gray-900 dark:text-white">Subscription</h2>
                     <CreditCard className="w-5 h-5 text-gray-400" />
                   </div>
 
                   {billingStatus?.funding_source === 'brokerage' && <div className="mb-4 rounded-xl border border-orange-300 p-4"><p className="font-semibold">Covered by {billingStatus.brokerage_name || 'your brokerage'}</p><p>Your company provides paid features and an allocation of {billingStatus.property_limit} properties. Contact your administrator for allocation changes.</p>{billingStatus.has_subscription && <p className="mt-2">Your existing individual subscription has not been cancelled. Review it below to avoid paying for access you no longer need.</p>}</div>}
+                  {(() => {
+                    // Shown only while messages are paused (paused_count > 0), worded from paused_reason.
+                    const paused = messagesPausedNotice(billingStatus);
+                    return paused && (
+                      <PlanLimitNotice
+                        className="mb-4"
+                        action={paused.action}
+                        title={paused.title}
+                        message={paused.message}
+                        buttonLabel={paused.buttonLabel}
+                        onPlanChanged={() => billingAPI.getStatus().then(setBillingStatus).catch(() => {})}
+                      />
+                    );
+                  })()}
                   {billingStatus?.funding_source === 'brokerage' && !billingStatus.has_subscription ? null : billingStatus?.has_subscription ? (
                     <div className="space-y-4">
                       {(() => {
@@ -1075,8 +1097,8 @@ export default function ProfilePage() {
                                 <div>
                                   <p className="text-sm font-bold text-red-700 dark:text-red-400">Payment failed</p>
                                   <p className="mt-0.5 text-xs text-red-600/90 dark:text-red-400/80 leading-relaxed">
-                                    Update your payment method to clear the outstanding invoice. Scheduled
-                                    messages are paused and you can&apos;t add properties until it&apos;s resolved.
+                                    Update your payment method to clear the outstanding invoice. You can&apos;t
+                                    add properties until it&apos;s resolved.
                                   </p>
                                 </div>
                               </div>
@@ -1090,25 +1112,13 @@ export default function ProfilePage() {
                                     Plan cancels{periodEnd ? ` on ${periodEnd}` : ' at period end'}
                                   </p>
                                   <p className="mt-0.5 text-xs text-amber-700/90 dark:text-amber-300/80 leading-relaxed">
-                                    You keep access until then. Messages scheduled after this date are paused
-                                    and will resume if you resubscribe.
+                                    You keep access until then. Resubscribe to keep sending messages after
+                                    this date.
                                   </p>
                                 </div>
                               </div>
                             )}
 
-                            {billingStatus.suspended_message_count > 0 && (
-                              <div className="flex items-start gap-3 p-4 bg-gray-50 dark:bg-white/5 rounded-2xl border border-gray-100 dark:border-white/10">
-                                <Clock className="w-5 h-5 text-gray-400 flex-shrink-0 mt-0.5" />
-                                <p className="text-xs text-gray-600 dark:text-gray-300 leading-relaxed">
-                                  <span className="font-semibold text-gray-900 dark:text-white">
-                                    {billingStatus.suspended_message_count}
-                                  </span>{' '}
-                                  scheduled message{billingStatus.suspended_message_count === 1 ? ' is' : 's are'} paused
-                                  due to your billing status. They resume automatically once it&apos;s resolved.
-                                </p>
-                              </div>
-                            )}
                           </>
                         );
                       })()}
