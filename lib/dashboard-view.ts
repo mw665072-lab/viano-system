@@ -61,7 +61,7 @@ export interface Chip {
 
 export interface WeekMessage {
     id: string
-    /** The Messages month that lists it: open it with /messages?month=…&item=…. */
+    /** The Messages month that lists it: open it with /messages?month=…&id=…. */
     month: string
     propertyId: string
     client: string

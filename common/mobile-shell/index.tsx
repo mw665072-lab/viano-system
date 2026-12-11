@@ -8,6 +8,7 @@ import { useUserName } from "@/common/header"
 import { useOutreachMonth } from "@/lib/dashboard-data"
 import { headerTitle, type PageMeta } from "@/lib/page-meta"
 import { ClientSearch } from "./client-search"
+import { useMobileChromeHidden } from "./chrome"
 
 /**
  * The phone shell (below 768px), shared by every signed-in page: a top bar and a bottom tab bar
@@ -23,6 +24,9 @@ export function MobileTopBar({ meta }: { meta: PageMeta }) {
   const closeSearch = useCallback(() => setSearchOpen(false), [])
   const breadcrumb = meta.breadcrumb ?? []
   const parent = breadcrumb[breadcrumb.length - 1]
+  const hidden = useMobileChromeHidden()
+
+  if (hidden) return null
 
   return (
     <div className="flex-none border-b border-header-border bg-surface font-manrope md:hidden">
@@ -97,6 +101,9 @@ export function MobileTabBar({ pathname }: { pathname: string }) {
   // Unsent messages: this month's pending updates, overdue carry-over included (the queue's own count).
   const { data: month } = useOutreachMonth()
   const unsent = month?.pending_update_count ?? 0
+  const hidden = useMobileChromeHidden()
+
+  if (hidden) return null
 
   return (
     <nav

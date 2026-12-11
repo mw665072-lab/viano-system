@@ -7,7 +7,7 @@ import { todayISO } from "@/lib/outreach-dates"
 
 /** The message's card in Messages (the card opens from `?item=`). */
 export function messageHref(message: Pick<WeekMessage, "month" | "id">): string {
-  return `/messages?month=${encodeURIComponent(message.month)}&item=${encodeURIComponent(message.id)}`
+  return `/messages?month=${encodeURIComponent(message.month)}&id=${encodeURIComponent(message.id)}`
 }
 
 /**

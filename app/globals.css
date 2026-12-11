@@ -62,6 +62,8 @@
   --color-danger-ink: var(--danger-ink);
   --color-track: var(--track);
   --color-note: var(--note);
+  --color-selected-border: var(--selected-border);
+  --color-segment: var(--segment);
   --color-chip-red: var(--chip-red);
   --color-chip-red-ink: var(--chip-red-ink);
   --color-chip-amber: var(--chip-amber);
@@ -161,6 +163,8 @@
   --danger-ink: #B42318;
   --track: #EEF0F3;
   --note: #F4F5F7;
+  --selected-border: #F6C58F;
+  --segment: #FFFFFF;
   --chip-red: #FDECEC;
   --chip-red-ink: #B42318;
   --chip-amber: #FFF4E5;
@@ -229,6 +233,8 @@
   --danger-ink: #F87171;
   --track: #2D2D2D;
   --note: #222222;
+  --selected-border: #7A4A16;
+  --segment: #3A3A3A;
   --chip-red: #3A1716;
   --chip-red-ink: #FCA5A5;
   --chip-amber: #3A2810;
