@@ -46,6 +46,12 @@ export interface DraftReview {
     interest_counts: Record<string, { saved: number; needs_review: number }>;
     saved_interest_count: number; needs_review_count: number; dated_improvement_count: number;
     system_preview: { system_key: string; system_type: string; name?: string; current_age: number | null; age_anchor_precision: string | null; age_source: string }[];
+    /** Confirmed full replacements that match several units: the agent names the replaced one. */
+    pending_replacements?: PendingReplacement[];
+}
+export interface PendingReplacement {
+    improvement_id: string; category: string; installed_year: number | null; roof_type: string | null;
+    choices: { system_id: string; system_type: string; name: string; brand: string | null; age_at_inspection: number | null }[];
 }
 export interface OnboardingUpload { success: boolean; property_id: string; document_id?: string; upload_id: string; job_id: string; status: string; reused?: boolean }
 export interface OnboardingConfirmation { success: boolean; property_id: string; process_id: string; job_id?: string; status: string; revision?: number; replayed?: boolean; warning?: string }

@@ -91,7 +91,7 @@ export function PropertyList({
   expanded = false,
 }: PropertyListProps) {
   return (
-    <div className="flex flex-col h-full">
+    <div className="flex flex-col lg:h-full">
       {/* Header: title + search + status */}
       <div className="px-4 pt-4 pb-3 flex-shrink-0 border-b border-gray-100 dark:border-white/10">
         <div className="flex items-center gap-2 mb-3">
@@ -125,8 +125,9 @@ export function PropertyList({
         </div>
       </div>
 
-      {/* List area */}
-      <div className="flex-1 overflow-y-auto min-h-0">
+      {/* List area: scrolls inside the panel on desktop; on phones it grows with the page, so no row
+          hides behind the pagination bar. */}
+      <div className="lg:flex-1 lg:overflow-y-auto lg:min-h-0">
         {expanded && !isLoading && properties.length > 0 && (
           <div className="hidden lg:flex items-center gap-3 px-4 py-2 border-b border-gray-100 dark:border-white/10 bg-gray-50/60 dark:bg-white/5 sticky top-0 z-10">
             <div className="w-10 flex-shrink-0" />

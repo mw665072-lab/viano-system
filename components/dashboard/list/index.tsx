@@ -72,7 +72,7 @@ export function PropertyList({ properties, selectedProperty, onSelectProperty, i
           <div className="flex items-center justify-between gap-3 w-full">
             <div className="relative w-14 h-14 md:w-[76px] md:h-[76px] flex-shrink-0 rounded-[12px] overflow-hidden bg-[#D9D9D9]">
               {property.image ? (
-                <Image src={property.image} alt={property.name} fill className="object-cover" />
+                <Image src={property.image} alt={property.name} fill sizes="76px" className="object-cover" />
               ) : (
                 <img
                   src="/property-default-v2.png"

@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import { usePathname } from "next/navigation";
+import { fetchCurrentUser } from "@/lib/current-user";
 import {
   authAPI,
   isAuthenticated,
@@ -52,14 +53,16 @@ export function SmsConsentProvider({ children }: { children: React.ReactNode }) 
   // while avoiding a redundant call on every in-app navigation.
   const syncedUserIdRef = useRef<string | null>(null);
 
-  const refresh = useCallback(async () => {
+  /** `fresh`: skip the shared cache (an explicit re-read after a change elsewhere). */
+  const load = useCallback(async (fresh: boolean) => {
     if (typeof window === "undefined" || !isAuthenticated()) {
       setLoading(false);
       return;
     }
     setLoading(true);
     try {
-      const user = await authAPI.getUser();
+      // Shared with the sidebar's user read: one /api/auth/user/me request per load.
+      const user = await fetchCurrentUser(fresh);
       setConsent(!!user.sms_consent);
     } catch {
       // Best-effort: keep the last known value if the read fails.
@@ -67,6 +70,7 @@ export function SmsConsentProvider({ children }: { children: React.ReactNode }) 
       setLoading(false);
     }
   }, []);
+  const refresh = useCallback(() => load(true), [load]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -82,8 +86,8 @@ export function SmsConsentProvider({ children }: { children: React.ReactNode }) 
     const uid = getCurrentUserId();
     if (uid && uid === syncedUserIdRef.current) return; // already synced for this user
     syncedUserIdRef.current = uid;
-    refresh();
-  }, [pathname, refresh]);
+    load(false);
+  }, [pathname, load]);
 
   const toggleConsent = useCallback(async () => {
     if (saving || loading) return;

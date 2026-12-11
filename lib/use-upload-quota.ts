@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { propertyAPI, getFriendlyErrorMessage, type BulkUploadQuotaResponse } from '@/lib/api';
+import { fetchShared, DEFAULT_MAX_AGE_MS } from '@/lib/shared-request';
+import { DASHBOARD_KEYS } from '@/lib/dashboard-data';
 import {
     getUploadBlocker,
     resolvePlanLimitAction,
@@ -24,9 +26,13 @@ interface UseUploadQuotaResult {
 
 const QUOTA_ERROR = "We couldn't check how many properties you can upload.";
 
-/** Fetch the quota and, when it's exhausted, which limit button applies. */
-async function fetchQuota(): Promise<{ quota: BulkUploadQuotaResponse; planAction: LimitAction | null }> {
-    const quota = await propertyAPI.getBulkUploadQuota();
+/**
+ * Fetch the quota and, when it's exhausted, which limit button applies. Goes through the shared
+ * cache, so a mount (and StrictMode's second effect run) joins a request already in flight;
+ * `fresh` (after an upload, delete or 400/402) always asks the server again.
+ */
+async function fetchQuota(fresh = false): Promise<{ quota: BulkUploadQuotaResponse; planAction: LimitAction | null }> {
+    const quota = await fetchShared(DASHBOARD_KEYS.quota, propertyAPI.getBulkUploadQuota, fresh ? 0 : DEFAULT_MAX_AGE_MS);
     // Resolve the button up front so the banner never flashes the wrong one.
     const planAction = quota.remaining === 0 ? await resolvePlanLimitAction() : null;
     return { quota, planAction };
@@ -44,7 +50,7 @@ export function useUploadQuota(enabled = true): UseUploadQuotaResult {
 
     const refresh = useCallback(async () => {
         try {
-            const result = await fetchQuota();
+            const result = await fetchQuota(true);
             setPlanAction(result.planAction);
             setQuota(result.quota);
             setError(null);

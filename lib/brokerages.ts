@@ -1,4 +1,4 @@
-import { apiRequest } from './api'
+import { ApiError, apiRequest, BROKER_CONTEXT_STORAGE_KEY, getCurrentUserId } from './api'
 
 export interface Membership { brokerage_id: string; name: string; role: 'broker' | 'agent'; can_manage: boolean; agent_seat: boolean; property_limit: number }
 export interface Overview { name: string; seat_limit: number; seats_reserved: number; property_limit: number; allocated_properties: number; active_properties: number; stored_properties: number; pending_properties: number; billing_policy: string }
@@ -21,13 +21,13 @@ export const brokerAPI = {
   activateTestPlan: (id: string, plan: string, expected_revision: number) => post<BrokerageBilling>(`${root(id)}/billing/test-activate`, { plan, expected_revision }),
   cancelPlan: (id: string, expected_revision: number) => post<BrokerageBilling>(`${root(id)}/billing/cancel`, { expected_revision }),
   requestQuote: (id: string, seats: number, properties: number, notes: string) => post<{ request_id: string; status: string }>(`${root(id)}/billing/quote`, { seats, properties, notes }),
-  register: (name: string) => post<{ membership: Membership }>('/api/brokerages/register', { name }),
+  register: (name: string) => post<{ membership: Membership }>('/api/brokerages/register', { name }).finally(clearBrokerContext),
   me: () => apiRequest<{ membership: Membership | null }>('/api/brokerages/me'),
   overview: (id: string) => apiRequest<Overview>(`${root(id)}/overview`),
   agents: (id: string, offset = 0) => apiRequest<{ items: Agent[]; invitations: Invitation[] }>(`${root(id)}/agents?offset=${offset}&limit=50`),
   invite: (id: string, email: string, property_limit: number) => post<{ token: string; expires_at: string }>(`${root(id)}/invitations`, { email, property_limit }),
   revoke: (id: string, invitation: string) => post(`${root(id)}/invitations/${encodeURIComponent(invitation)}/revoke`),
-  accept: (token: string) => post<{ membership: Membership }>('/api/brokerages/invitations/accept', { token }),
+  accept: (token: string) => post<{ membership: Membership }>('/api/brokerages/invitations/accept', { token }).finally(clearBrokerContext),
   invitationPreview: (token: string) => post<{ name: string; email: string; property_limit: number }>('/api/brokerages/invitations/preview', { token }),
   allocation: (id: string, agent: Agent, property_limit: number) => apiRequest(`${root(id)}/agents/${encodeURIComponent(agent.user_id)}/allocation`, { method: 'PATCH', body: JSON.stringify({ expected_revision: agent.revision, property_limit }) }),
   removalPreview: (id: string, target: string) => post<Removal>(`${root(id)}/agents/${encodeURIComponent(target)}/removal-preview`),
@@ -48,4 +48,55 @@ export const brokerAPI = {
   operations: (id: string, offset = 0) => apiRequest<{ items: Operation[] }>(`${root(id)}/operations?offset=${offset}`),
   retry: (id: string, operation: string) => post<Operation>(`${root(id)}/operations/${encodeURIComponent(operation)}/retry`),
   audit: (id: string, offset = 0) => apiRequest<{ items: AuditEvent[] }>(`${root(id)}/audit?offset=${offset}`),
+}
+
+/**
+ * The signed-in user's brokerage membership for the app shell (sidebar nav, upgrade button).
+ *
+ * A regular agent has no brokerage, and the backend answers 404 (no membership, or brokerage
+ * management turned off). That is a normal answer here: it resolves to `null` without throwing or
+ * logging, and is never retried. The answer is fetched once per user per browser session (shared
+ * by every caller, including StrictMode's second effect run) instead of on every page.
+ *
+ * The role from /api/auth/user/me can't tell an invited brokerage agent from an independent one
+ * (both are "Realtor"), so the lookup itself has to stay. Brokerage pages call brokerAPI.me()
+ * directly because they need the real error.
+ */
+const BROKER_CONTEXT_MAX_AGE_MS = 15 * 60 * 1000
+let brokerContext: { userId: string; promise: Promise<Membership | null> } | null = null
+
+export function getBrokerContext(): Promise<Membership | null> {
+  const userId = getCurrentUserId()
+  if (!userId) return Promise.resolve(null)
+  if (brokerContext?.userId === userId) return brokerContext.promise
+
+  try {
+    const stored = JSON.parse(sessionStorage.getItem(BROKER_CONTEXT_STORAGE_KEY) ?? 'null') as { userId: string; at: number; membership: Membership | null } | null
+    if (stored?.userId === userId && Date.now() - stored.at < BROKER_CONTEXT_MAX_AGE_MS) {
+      const promise = Promise.resolve(stored.membership)
+      brokerContext = { userId, promise }
+      return promise
+    }
+  } catch { /* unreadable cache: ask the server */ }
+
+  const promise = brokerAPI.me().then(
+    result => result.membership ?? null,
+    (error: unknown) => {
+      if (error instanceof ApiError && error.status === 404) return null
+      // Unknown (network, 5xx): show no brokerage now, ask again next time.
+      if (brokerContext?.promise === promise) brokerContext = null
+      throw error
+    },
+  ).then(membership => {
+    try { sessionStorage.setItem(BROKER_CONTEXT_STORAGE_KEY, JSON.stringify({ userId, at: Date.now(), membership })) } catch { /* storage full or blocked */ }
+    return membership
+  })
+  brokerContext = { userId, promise }
+  return promise
+}
+
+/** Forget the cached membership (after joining or creating a brokerage, or signing out). */
+export function clearBrokerContext() {
+  brokerContext = null
+  try { sessionStorage.removeItem(BROKER_CONTEXT_STORAGE_KEY) } catch { /* storage unavailable */ }
 }

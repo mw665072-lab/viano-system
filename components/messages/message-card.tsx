@@ -41,9 +41,9 @@ import { SystemUpdateCheck } from "./system-update-check"
 const FONT = { fontFamily: "Manrope, sans-serif" }
 
 // A refused prepare (409 verification_pending) starts the home's permit check on the server; it
-// usually finishes within seconds. Retry quietly a few times before asking the Realtor to.
-const PERMIT_RETRY_MS = 4000
-const PERMIT_MAX_RETRIES = 8
+// usually finishes within seconds. Retry with backoff (about 40 s in all), then ask the Realtor to.
+const PERMIT_RETRY_DELAYS_MS = [2000, 3000, 5000, 8000, 10000, 12000]
+const PERMIT_MAX_RETRIES = PERMIT_RETRY_DELAYS_MS.length
 
 const SECTION_HEADING =
   "flex items-center gap-2 mb-2 text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400"
@@ -51,6 +51,12 @@ const SECTION_HEADING =
 export interface MessageCardFlags {
   overdue?: boolean
   isNew?: boolean
+  /**
+   * The permit-check basis the list is showing for this update. When the card learns a different
+   * one (the check finished, or preparing the message changed it), the card asks the page to
+   * refetch so the list matches.
+   */
+  verificationBasis?: string | null
 }
 
 interface MessageCardProps {
@@ -146,8 +152,12 @@ function MessageCardBody({
   const [checkingStalled, setCheckingStalled] = useState(false)
   const [held, setHeld] = useState(false)
   const permitTriesRef = useRef(0)
+  const [permitAttempt, setPermitAttempt] = useState(0)
   const permitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const runPrepareRef = useRef<() => void>(() => {})
+  // Never two prepare POSTs at once: a request made while one is in flight runs once it settles.
+  const prepareInFlightRef = useRef(false)
+  const prepareQueuedRef = useRef(false)
 
   // Copy
   const [copyBusy, setCopyBusy] = useState(false)
@@ -175,11 +185,24 @@ function MessageCardBody({
     }
   }, [])
 
-  // Load the card: a pure database read.
+  // Load the card: a pure database read. StrictMode's second effect run (development) joins the
+  // request already in flight for the same load instead of sending a second GET.
+  const cardRequestRef = useRef<{ key: string; promise: Promise<OutreachCard> } | null>(null)
   useEffect(() => {
     let live = true
     autoPrepareStartedRef.current = false
-    outreachAPI.getCard(itemId).then(
+    const key = `${itemId}|${loadVersion}|${accessRevision}`
+    let request = cardRequestRef.current
+    if (!request || request.key !== key) {
+      const started = { key, promise: outreachAPI.getCard(itemId) }
+      const settle = () => {
+        if (cardRequestRef.current === started) cardRequestRef.current = null
+      }
+      started.promise.then(settle, settle)
+      cardRequestRef.current = started
+      request = started
+    }
+    request.promise.then(
       (c) => {
         if (live) { setCard(c); setCardRevision(accessRevision); setLoadError(null) }
       },
@@ -220,18 +243,21 @@ function MessageCardBody({
     [onChanged],
   )
 
-  // The permit check is running on the server: try again shortly, a bounded number of times.
+  // The permit check is running on the server: try again with backoff, a bounded number of times.
   const waitForPermitCheck = useCallback(() => {
     setChecking(true)
     if (permitTriesRef.current >= PERMIT_MAX_RETRIES) {
       setCheckingStalled(true)
       return
     }
+    const delay = PERMIT_RETRY_DELAYS_MS[permitTriesRef.current]
     permitTriesRef.current += 1
+    setPermitAttempt(permitTriesRef.current)
     if (permitTimerRef.current) clearTimeout(permitTimerRef.current)
     permitTimerRef.current = setTimeout(() => {
+      permitTimerRef.current = null
       if (aliveRef.current) runPrepareRef.current()
-    }, PERMIT_RETRY_MS)
+    }, delay)
   }, [])
 
   const markHeld = useCallback(() => {
@@ -242,6 +268,16 @@ function MessageCardBody({
   }, [onChanged])
 
   const runPrepare = useCallback(() => {
+    if (prepareInFlightRef.current) {
+      prepareQueuedRef.current = true
+      return
+    }
+    // This attempt replaces a scheduled permit retry.
+    if (permitTimerRef.current) {
+      clearTimeout(permitTimerRef.current)
+      permitTimerRef.current = null
+    }
+    prepareInFlightRef.current = true
     const generation = accessGeneration.current
     outreachAPI
       .prepare(itemId)
@@ -276,7 +312,15 @@ function MessageCardBody({
         setPrepareError(getFriendlyErrorMessage(err, "We couldn't prepare the message. Please try again."))
       })
       .finally(() => {
-        if (!aliveRef.current || generation !== accessGeneration.current) return
+        prepareInFlightRef.current = false
+        if (!aliveRef.current) return
+        if (prepareQueuedRef.current) {
+          prepareQueuedRef.current = false
+          // A retry scheduled by this response already covers the queued request.
+          if (!permitTimerRef.current) runPrepareRef.current()
+          return
+        }
+        if (generation !== accessGeneration.current) return
         setPrepareDone(true)
         setRepreparing(false)
       })
@@ -285,6 +329,18 @@ function MessageCardBody({
   useEffect(() => {
     runPrepareRef.current = runPrepare
   }, [runPrepare])
+
+  // Keep the list in step with the card: when the card's permit status differs from the one the list
+  // shows (the check finished, or preparing the message changed it), refetch the list once per status.
+  const listedBasis = flags?.verificationBasis
+  const notifiedBasisRef = useRef<string | null | undefined>(undefined)
+  useEffect(() => {
+    if (!card || listedBasis === undefined) return
+    const basis = card.verification?.basis ?? null
+    if (basis === listedBasis || notifiedBasisRef.current === basis) return
+    notifiedBasisRef.current = basis
+    onChanged?.()
+  }, [card, listedBasis, onChanged])
 
   // On hold for a System Update Check: nothing to prepare or copy until it's answered.
   const isHeld = held || card?.verification?.state === "awaiting_review"
@@ -369,6 +425,7 @@ function MessageCardBody({
         if (code === "verification_pending") {
           // Checked first; the draft is re-prepared afterwards if the check changed anything.
           permitTriesRef.current = 0
+          setPermitAttempt(0)
           setCheckingStalled(false)
           waitForPermitCheck()
           return
@@ -393,6 +450,7 @@ function MessageCardBody({
 
   const handleCheckAgain = () => {
     permitTriesRef.current = 0
+    setPermitAttempt(0)
     setCheckingStalled(false)
     setRepreparing(true)
     runPrepare()
@@ -619,7 +677,7 @@ function MessageCardBody({
                     {checkingStalled ? (
                       <>
                         <p className="text-sm text-gray-600 dark:text-gray-300">
-                          Viano is still checking permits for this home. Try again in a minute.
+                          The permit check for this home is taking longer than usual, so the message isn&apos;t ready yet. Try again in a minute.
                         </p>
                         <button
                           type="button"
@@ -630,10 +688,17 @@ function MessageCardBody({
                         </button>
                       </>
                     ) : (
-                      <p className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
-                        <Loader2 className="w-4 h-4 animate-spin flex-shrink-0" />
-                        Checking permits for this home before preparing the message…
-                      </p>
+                      <>
+                        <p className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
+                          <Loader2 className="w-4 h-4 animate-spin flex-shrink-0" />
+                          Checking permits for this home before preparing the message…
+                        </p>
+                        <p className="mt-1 pl-6 text-xs text-gray-500 dark:text-gray-400">
+                          {permitAttempt > 1
+                            ? `Still checking (attempt ${permitAttempt} of ${PERMIT_MAX_RETRIES}). This can take up to a minute.`
+                            : "This usually takes a few seconds."}
+                        </p>
+                      </>
                     )}
                   </div>
                 )}
@@ -776,6 +841,7 @@ function MessageCardBody({
           <MarkContacted
             itemId={itemId}
             homeowner={card.homeowner || "the homeowner"}
+            disabledReason={draftText ? undefined : "Available once the message is ready"}
             onContacted={handleContacted}
             onAlreadyContacted={handleAlreadyContacted}
             onWithdrawn={markWithdrawn}

@@ -1,160 +1,55 @@
 "use client"
 
-import type React from "react"
-import { useState, useEffect } from "react"
-import { Button } from "@/components/ui/button"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import { ArrowLeft, Plus, Menu } from "lucide-react"
-import Link from "next/link"
-import { useRouter } from "next/navigation"
-import { getStoredUserInfo, authAPI } from "@/lib/api"
-import { ThemeToggle } from "@/common/theme/theme-toggle"
+import { useState } from "react"
 import Image from "next/image"
+import Link from "next/link"
+import { Menu, Plus } from "lucide-react"
+import { getStoredUserInfo } from "@/lib/api"
+import { useCurrentUser } from "@/lib/current-user"
+import { headerTitle, type PageMeta } from "@/lib/page-meta"
+import { ThemeToggle } from "@/common/theme/theme-toggle"
 
-interface UserData {
-    firstName: string
-    fullName: string
-    initials: string
-    profileImage?: string
-}
+const ADD_PROPERTY_HREF = "/manage-properties/add-properties"
+const ADD_PROPERTY_LABEL = "Add New Property"
 
 interface PageHeaderProps {
-    title: string
-    showBack?: boolean
-    backHref?: string
-    onBack?: () => void
-    actionLabel?: string
-    onAction?: () => void
-    actionHref?: string
-    actionIcon?: React.ReactNode
-    actionVariant?: "default" | "secondary" | "destructive" | "outline" | "ghost"
-    className?: string
+    /** The page's entry in lib/page-meta.ts. */
+    meta: PageMeta
+    /** On /profile the profile button is the current page. */
+    isProfilePage?: boolean
     onToggleSidebar?: () => void
-    showProfileSection?: boolean
 }
 
-export function PageHeader({
-    title,
-    showBack = true,
-    backHref,
-    onBack,
-    actionLabel,
-    onAction,
-    actionHref,
-    actionIcon = <Plus className="w-4 h-4" />,
-    actionVariant = "default",
-    className = "",
-    onToggleSidebar,
-    showProfileSection = false,
-}: PageHeaderProps) {
-    const router = useRouter()
-    const [userData, setUserData] = useState<UserData>({
-        firstName: 'User',
-        fullName: 'User',
-        initials: 'U',
-        profileImage: undefined,
-    })
-    const [isLoading, setIsLoading] = useState(true)
+/** Stored name first (instant), then the shared /api/auth/user/me answer (no extra request). */
+function useUserName() {
+    const [storedName] = useState(() => getStoredUserInfo().name ?? "")
+    const { data: user, isLoading } = useCurrentUser()
+    const fullName = (user ? `${user.first_name ?? ""} ${user.last_name ?? ""}`.trim() : "") || storedName
+    const parts = fullName.split(" ").filter(Boolean)
+    const initials = (parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : fullName.slice(0, 2)).toUpperCase()
+    return {
+        firstName: parts[0] ?? null,
+        fullName,
+        displayName: fullName || (isLoading ? "…" : "User"),
+        initials: initials || "U",
+    }
+}
 
-    useEffect(() => {
-        const loadUserData = async () => {
-            try {
-                const storedInfo = getStoredUserInfo()
-
-                if (storedInfo.name) {
-                    const nameParts = storedInfo.name.split(' ')
-                    const firstName = nameParts[0] || 'User'
-                    const initials = nameParts.map(n => n[0]).join('').toUpperCase().slice(0, 2) || 'U'
-
-                    setUserData({
-                        firstName,
-                        fullName: storedInfo.name,
-                        initials,
-                        profileImage: undefined,
-                    })
-                } else if (storedInfo.userId) {
-                    try {
-                        const user = await authAPI.getUser()
-                        const firstName = user.first_name || 'User'
-                        const lastName = user.last_name || ''
-                        const fullName = `${firstName} ${lastName}`.trim() || 'User'
-                        const initials = `${firstName[0] || ''}${lastName[0] || ''}`.toUpperCase() || 'U'
-
-                        if (typeof window !== 'undefined') {
-                            localStorage.setItem('userName', fullName)
-                        }
-
-                        setUserData({
-                            firstName,
-                            fullName,
-                            initials,
-                            profileImage: undefined,
-                        })
-                    } catch (err) {
-                        console.log('Could not fetch user data from API')
-                    }
-                }
-            } catch (err) {
-                console.error('Error loading user data:', err)
-            } finally {
-                setIsLoading(false)
-            }
-        }
-
-        loadUserData()
-    }, [])
-
-    const fullDisplayName = isLoading ? '...' : userData.fullName
-
-    const backButton = (
-        <button
-            onClick={onBack}
-            className="flex items-center justify-center w-10 h-10 rounded-md hover:bg-muted transition-colors"
-            aria-label="Go back"
-        >
-            <ArrowLeft className="w-5 h-5" />
-        </button>
-    )
-
-    const backLink = backHref ? (
-        <Link
-            href={backHref}
-            className="flex items-center justify-center w-10 h-10 rounded-md hover:bg-muted transition-colors"
-            aria-label="Go back"
-        >
-            <ArrowLeft className="w-5 h-5" />
-        </Link>
-    ) : null
-
-    // Profile section that appears on the right
-    const profileSection = (
-        <div className="flex items-center gap-3">
-            <Button
-                onClick={() => router.push('/profile')}
-                variant="ghost"
-                className="flex items-center gap-3 px-3 py-2 h-auto rounded-full hover:bg-gray-50 dark:hover:bg-white/10 transition-colors"
-            >
-                <Avatar className="h-9 w-9 border border-gray-200 dark:border-white/15">
-                    {userData.profileImage ? (
-                        <AvatarImage src={userData.profileImage} alt={userData.fullName} />
-                    ) : null}
-                    <AvatarFallback className="bg-gray-100 dark:bg-white/10 text-gray-600 dark:text-gray-300 text-sm font-medium">
-                        {userData.initials}
-                    </AvatarFallback>
-                </Avatar>
-                <div className="hidden sm:flex flex-col items-start">
-                    <span className="text-sm font-semibold text-[#0C1D38] dark:text-white leading-tight">{fullDisplayName}</span>
-                    <span className="text-xs text-[#6B7280] dark:text-gray-400 leading-tight">View Profile</span>
-                </div>
-            </Button>
-
-        </div>
-    )
+/** The one header for every signed-in page: title and breadcrumb from the route config, the same controls on the right. */
+export function PageHeader({ meta, isProfilePage = false, onToggleSidebar }: PageHeaderProps) {
+    const { firstName, fullName, displayName, initials } = useUserName()
+    const title = headerTitle(meta, firstName)
+    // Below xl only the avatar shows, so the link is named here rather than by its text.
+    const profileLabel = fullName ? `${fullName} – View profile` : "View profile"
+    const breadcrumb = meta.breadcrumb ?? []
+    const parent = breadcrumb[breadcrumb.length - 1]
+    const showAddProperty = !meta.hideAddProperty
 
     return (
-        <div className="w-full bg-white dark:bg-[#1a1a1a] border-b border-gray-100 dark:border-white/10">
-            {/* Mobile header with logo and menu */}
-            <div className="flex lg:hidden items-center justify-between px-4 py-3 border-b border-gray-100 dark:border-white/10">
+        <div className="w-full flex-none bg-header border-b border-header-border">
+            {/* Mobile: logo, add property and menu; the title is announced, the logo shown. */}
+            <div className="flex lg:hidden items-center justify-between px-4 py-3">
+                <h1 className="sr-only">{title}</h1>
                 <Image
                     src="/logo-dark.svg"
                     alt="Viano Systems"
@@ -172,75 +67,103 @@ export function PageHeader({
                     className="h-11 w-auto hidden dark:block"
                 />
                 <div className="flex items-center gap-2.5">
-                    {/* Primary action */}
-                    {actionLabel && (
-                        actionHref ? (
-                            <Link
-                                href={actionHref}
-                                onClick={onAction}
-                                aria-label={actionLabel}
-                                className="inline-flex items-center justify-center gap-2 h-11 w-11 sm:w-auto sm:px-4 rounded-xl bg-[#E8730A] text-white font-semibold text-sm hover:opacity-90 transition-opacity"
-                            >
-                                <Plus className="w-5 h-5" />
-                                <span className="hidden sm:inline">{actionLabel}</span>
-                            </Link>
-                        ) : (
-                            <button
-                                onClick={onAction}
-                                aria-label={actionLabel}
-                                className="inline-flex items-center justify-center gap-2 h-11 w-11 sm:w-auto sm:px-4 rounded-xl bg-[#E8730A] text-white font-semibold text-sm hover:opacity-90 transition-opacity"
-                            >
-                                <Plus className="w-5 h-5" />
-                                <span className="hidden sm:inline">{actionLabel}</span>
-                            </button>
-                        )
+                    {showAddProperty && (
+                        <Link
+                            href={ADD_PROPERTY_HREF}
+                            aria-label={ADD_PROPERTY_LABEL}
+                            className="inline-flex items-center justify-center gap-2 h-11 w-11 sm:w-auto sm:px-4 rounded-xl bg-primary text-white font-semibold text-sm hover:opacity-90 transition-opacity"
+                        >
+                            <Plus className="w-5 h-5" aria-hidden="true" />
+                            <span className="hidden sm:inline">{ADD_PROPERTY_LABEL}</span>
+                        </Link>
                     )}
                     <button
+                        type="button"
                         onClick={onToggleSidebar}
                         aria-label="Open menu"
                         className="h-11 w-11 flex items-center justify-center rounded-xl text-gray-900 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/10 transition-colors"
                     >
-                        <Menu className="h-6 w-6" />
+                        <Menu className="h-6 w-6" aria-hidden="true" />
                     </button>
                 </div>
             </div>
+            {parent && (
+                <div className="lg:hidden px-4 pb-2 -mt-1">
+                    <Link
+                        href={parent.href}
+                        aria-label={`Back to ${parent.label}`}
+                        className="inline-flex min-h-8 items-center gap-1 rounded-sm text-[13px] text-header-muted hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    >
+                        <span aria-hidden="true" className="text-base leading-none">‹</span>
+                        {parent.label}
+                    </Link>
+                </div>
+            )}
 
-            {/* Main header content - hidden on mobile for manage-properties */}
-            <header className={`hidden lg:flex items-center justify-between px-6 py-5 ${className}`}>
-                <div className="flex items-center gap-4">
-                    {showBack && (backHref ? backLink : backButton)}
-                    {/* Title */}
-                    <h1 className="text-2xl lg:text-3xl font-bold text-[#1a1a2e] dark:text-white">
+            {/*
+              Desktop: one row at every width, always 102px tall (22px padding + the 58px title block).
+              The title gives way (ellipsis) and the controls compact: below 1280px a 24px title and
+              avatar-only profile; below 1152px an icon-only "Add New Property".
+            */}
+            <header className="hidden lg:flex flex-nowrap items-center justify-between gap-4 px-8 py-[22px]">
+                {/* Fixed height, so the header is the same with or without a breadcrumb. */}
+                <div className="flex min-h-[58px] min-w-0 flex-1 flex-col justify-center">
+                    {breadcrumb.length > 0 && (
+                        // Inline: responsive.css gives every nav a 48px min-height on short landscape screens.
+                        <nav aria-label="Breadcrumb" className="mb-1 min-w-0" style={{ minHeight: 0 }}>
+                            <ol className="flex flex-nowrap items-center text-[13px] leading-[18px] font-normal text-header-muted">
+                                {breadcrumb.map(crumb => (
+                                    <li key={crumb.href} className="flex flex-none items-center">
+                                        <Link
+                                            href={crumb.href}
+                                            className="rounded-sm text-header-muted no-underline hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                        >
+                                            {crumb.label}
+                                        </Link>
+                                        <span aria-hidden="true" className="mx-1">›</span>
+                                    </li>
+                                ))}
+                                <li aria-current="page" className="min-w-0 truncate">{title}</li>
+                            </ol>
+                        </nav>
+                    )}
+                    <h1
+                        title={title}
+                        className="truncate text-[24px] leading-8 xl:text-[30px] xl:leading-9 font-bold tracking-[-0.01em] text-header-foreground"
+                    >
                         {title}
                     </h1>
                 </div>
 
-                <div className="flex items-center gap-4">
+                <div className="flex flex-none items-center gap-4">
                     <ThemeToggle variant="light" />
-                    {/* Primary action */}
-                    {actionLabel && (
-                        actionHref ? (
-                            <Link
-                                href={actionHref}
-                                onClick={onAction}
-                                className="group inline-flex items-center gap-2 h-10 rounded-xl px-5 border border-[#D9D9D9] bg-[#E8730A] text-white font-semibold text-sm hover:opacity-90 transition-opacity"
-                            >
-                                <span className="transition-transform group-hover:rotate-90 duration-300">{actionIcon}</span>
-                                {actionLabel}
-                            </Link>
-                        ) : (
-                            <button
-                                onClick={onAction}
-                                className="group inline-flex items-center gap-2 h-10 rounded-xl px-5 border border-[#D9D9D9] bg-[#E8730A] text-white font-semibold text-sm hover:opacity-90 transition-opacity"
-                            >
-                                <span className="transition-transform group-hover:rotate-90 duration-300">{actionIcon}</span>
-                                {actionLabel}
-                            </button>
-                        )
+                    {showAddProperty && (
+                        <Link
+                            href={ADD_PROPERTY_HREF}
+                            aria-label={ADD_PROPERTY_LABEL}
+                            className="inline-flex h-11 w-11 flex-none items-center justify-center gap-2 rounded-xl bg-primary text-[15px] font-semibold text-white hover:bg-primary-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-header min-[1152px]:w-auto min-[1152px]:px-5"
+                        >
+                            <Plus className="h-5 w-5 min-[1152px]:h-4 min-[1152px]:w-4" aria-hidden="true" />
+                            <span className="hidden min-[1152px]:inline">{ADD_PROPERTY_LABEL}</span>
+                        </Link>
                     )}
-
-                    {/* Optional profile section */}
-                    {showProfileSection && profileSection}
+                    <Link
+                        href="/profile"
+                        aria-label={profileLabel}
+                        aria-current={isProfilePage ? "page" : undefined}
+                        className="group flex items-center gap-3 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-header"
+                    >
+                        <span
+                            aria-hidden="true"
+                            className={`flex h-10 w-10 flex-none items-center justify-center rounded-full border border-header-border bg-header-avatar text-sm font-semibold text-header-foreground transition-colors group-hover:border-primary ${isProfilePage ? "ring-2 ring-primary" : ""}`}
+                        >
+                            {initials}
+                        </span>
+                        <span className="hidden min-w-0 flex-col xl:flex">
+                            <span className="max-w-[180px] truncate text-[15px] font-semibold leading-5 text-header-foreground">{displayName}</span>
+                            <span className="text-xs leading-4 text-header-muted">View Profile</span>
+                        </span>
+                    </Link>
                 </div>
             </header>
         </div>

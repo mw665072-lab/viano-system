@@ -1,44 +1,62 @@
 "use client"
-import { FeatureGate } from "@/components/billing/capabilities"
+import {
+  deniedCapability,
+  FeatureAccessNotice,
+  isAccessDenied,
+  LockedFeatureNotice,
+  shouldRequestPaidData,
+  useCapabilities,
+  useFeatureAccess,
+} from "@/components/billing/capabilities"
 
-import React, { useState, useEffect, useCallback } from "react"
-import { ChevronRight, TrendingUp, ArrowRight } from "lucide-react"
+import React from "react"
+import { TrendingUp, ArrowRight } from "lucide-react"
 import Link from "next/link"
 import Image from "next/image"
-import { propertyAPI, PropertyOpportunityItem } from "@/lib/api"
+import type { PropertyOpportunitiesResponse, PropertyOpportunityItem } from "@/lib/api"
+import { errorMessage, useOpportunities } from "@/lib/dashboard-data"
+import type { SharedRequest } from "@/lib/shared-request"
 import { Skeleton } from "@/components/ui/skeleton"
 
 export function TopEquityOpportunities() {
-  return <FeatureGate feature="property_valuation"><TopEquityOpportunitiesContent /></FeatureGate>
+  const access = useFeatureAccess("property_valuation")
+  const { refresh: refreshAccess } = useCapabilities()
+  // Started alongside the access check, not after it (shared with the stat card: one request).
+  const opportunities = useOpportunities(shouldRequestPaidData(access))
+
+  if (access === "locked" || access === "unavailable") return <FeatureAccessNotice feature="property_valuation" />
+  if (isAccessDenied(opportunities.error)) {
+    return (
+      <LockedFeatureNotice
+        capability={deniedCapability("property_valuation", opportunities.error)}
+        onPlanChanged={() => { refreshAccess(); void opportunities.refresh() }}
+      />
+    )
+  }
+  // While access is unknown (first visit only) the card shows the same skeleton as loading data.
+  return <TopEquityOpportunitiesContent opportunities={opportunities} accessPending={access === "unknown"} />
 }
 
-function TopEquityOpportunitiesContent() {
-  const [properties, setProperties] = useState<PropertyOpportunityItem[]>([])
-  const [isLoading, setIsLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-
-  const fetchData = useCallback(async () => {
-    try {
-      setIsLoading(true)
-      const result = await propertyAPI.getOpportunities()
-      setProperties(result.properties)
-      setError(null)
-    } catch (err) {
-      console.error("Equity opportunities fetch error:", err)
-      setError(err instanceof Error ? err.message : "Failed to load")
-    } finally {
-      setIsLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    fetchData()
-  }, [fetchData])
+function TopEquityOpportunitiesContent({
+  opportunities,
+  accessPending,
+}: {
+  opportunities: SharedRequest<PropertyOpportunitiesResponse>
+  accessPending: boolean
+}) {
+  const properties: PropertyOpportunityItem[] = opportunities.data?.properties ?? []
+  const isLoading = accessPending || opportunities.isLoading
+  const error = opportunities.error ? errorMessage(opportunities.error) : null
+  const fetchData = () => { void opportunities.refresh() }
 
   const displayItems = properties.slice(0, 5)
 
   return (
-    <div className="bg-white dark:bg-[#1a1a1a] dark:border dark:border-white/10 w-full rounded-[32px] p-4 md:p-6 lg:p-[32px]">
+    <div
+      aria-busy={isLoading}
+      className="bg-white dark:bg-[#1a1a1a] dark:border dark:border-white/10 w-full rounded-[32px] p-4 md:p-6 lg:p-[32px]"
+    >
+      {isLoading && <span role="status" className="sr-only">Loading top appreciating properties</span>}
       {/* Header */}
       <div className="flex items-center justify-between pb-2 md:pb-3 mb-0 border-b border-gray-100 dark:border-white/10">
         <div className="flex items-center gap-3">
@@ -46,7 +64,7 @@ function TopEquityOpportunitiesContent() {
             <TrendingUp className="w-4 h-4 md:w-5 md:h-5 text-[#E8730A]" />
           </div>
           <h2
-            className="text-sm md:text-base font-bold uppercase tracking-wide text-[#6E6355]"
+            className="text-sm md:text-base font-bold uppercase tracking-wide text-[#6E6355] dark:text-gray-300"
             style={{ fontFamily: "Manrope, sans-serif" }}
           >
             Top Appreciating Properties
@@ -169,6 +187,7 @@ function TopEquityOpportunitiesContent() {
                   src="/property-default-v2.png"
                   alt={property.address}
                   fill
+                  sizes="56px"
                   className="object-cover"
                 />
               </div>
@@ -233,6 +252,7 @@ function TopEquityOpportunitiesContent() {
                     src="/property-default-v2.png"
                     alt={property.address}
                     fill
+                    sizes="56px"
                     className="object-cover"
                   />
                 </div>
