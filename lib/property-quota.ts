@@ -13,6 +13,7 @@ import {
     ApiError,
     BillingError,
     billingAPI,
+    type BillingLock,
     type BillingStatusResponse,
     type BulkUploadQuotaResponse,
     type QuotaLimitDetail,
@@ -66,17 +67,29 @@ export interface UploadBlocker {
  * `planAction` is the resolved button for `remaining === 0` (see resolvePlanLimitAction).
  */
 export function getUploadBlocker(q: BulkUploadQuotaResponse, planAction: LimitAction | null): UploadBlocker | null {
-    if (q.billing_lock) {
-        const action = capabilityAction(q.billing_lock);
-        return { action, message: action === 'update_payment'
-            ? 'Review your billing details before adding properties.' : planLimitMessage(action) };
-    }
+    if (q.billing_lock) return billingLockBlocker(q.billing_lock);
     if (uploadSlots(q) > 0) return null;
     if (q.remaining > 0) {
         return { action: 'review_drafts', message: draftsBlockingMessage(pendingDrafts(q)) };
     }
     const action = planAction ?? 'upgrade';
     return { action, message: planLimitMessage(action) };
+}
+
+/**
+ * Why a quota's `billing_lock` stops new properties (every "Add property" entry point), and the
+ * billing button that fixes it. `code` is the entitlement reason: payment_required (a failed
+ * payment) or billing_state_unknown (billing needs review).
+ */
+export function billingLockBlocker(lock: BillingLock): UploadBlocker {
+    const action = capabilityAction(lock);
+    if (action !== 'update_payment') return { action, message: planLimitMessage(action) };
+    return {
+        action,
+        message: lock.code === 'payment_required'
+            ? 'Your last payment failed. Update your payment method to add properties.'
+            : 'Review your billing details before adding properties.',
+    };
 }
 
 /** Payload for a 402 from any endpoint (BillingError from uploads, ApiError from confirm/create). */
@@ -123,4 +136,53 @@ export async function resolvePlanLimitAction(requiresSubscription?: boolean): Pr
     if (requiresSubscription === true) return 'subscribe';
     if (requiresSubscription === undefined) return limitActionFromStatus(status);
     return 'upgrade';
+}
+
+// ---- Messages paused for billing (GET /api/billing/status) ----
+
+export interface MessagesPausedNotice {
+    count: number;
+    title: string;
+    message: string;
+    /** The billing button: update payment / manage billing → Stripe portal; subscribe → plans. */
+    action: LimitAction;
+    buttonLabel: string;
+}
+
+/**
+ * The "messages paused" banner for a billing status, or null when nothing is paused
+ * (`paused_count` 0). Worded from `paused_reason`. An older backend without paused_count falls
+ * back to suspended_message_count.
+ */
+export function messagesPausedNotice(status: BillingStatusResponse | null | undefined): MessagesPausedNotice | null {
+    if (!status) return null;
+    const count = status.paused_count ?? status.suspended_message_count ?? 0;
+    if (!(count > 0)) return null;
+    const messages = `${count} scheduled ${count === 1 ? 'message is' : 'messages are'}`;
+    switch (status.paused_reason) {
+        case 'payment_failed':
+            return {
+                count, action: 'update_payment', buttonLabel: 'Update payment method',
+                title: 'Messages paused: payment failed',
+                message: `${messages} paused because your last payment failed. They resume once your payment method is updated.`,
+            };
+        case 'subscription_canceled':
+            return {
+                count, action: 'subscribe', buttonLabel: 'View plans',
+                title: 'Messages paused: subscription ended',
+                message: `${messages} paused because your subscription ended. Subscribe again to resume them.`,
+            };
+        case 'cancel_scheduled':
+            return {
+                count, action: 'update_payment', buttonLabel: 'Manage billing',
+                title: 'Messages paused after your plan ends',
+                message: `${messages} paused because they fall after your plan's cancellation date. Keep your plan to send them.`,
+            };
+        default:
+            return {
+                count, action: 'update_payment', buttonLabel: 'Manage billing',
+                title: 'Messages paused',
+                message: `${messages} paused because of your billing status. They resume once billing is resolved.`,
+            };
+    }
 }

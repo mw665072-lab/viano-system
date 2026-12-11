@@ -12,7 +12,8 @@ import {
 import { formatDay, formatMonth, monthName } from "@/lib/outreach-dates"
 import { Skeleton } from "@/components/ui/skeleton"
 import { KindBadge } from "./kind-badge"
-import { StatusBadges, StatusCountBadges, VerificationChip } from "./status-badges"
+import { PermitCheckChip, StatusBadges, StatusCountBadges, VerificationChip } from "./status-badges"
+import { permitCheckStatus } from "@/lib/permit-check"
 import { ErrorBox } from "./list-states"
 import { InitialsAvatar, PanelEmpty } from "./panel-parts"
 
@@ -50,6 +51,8 @@ export function PropertyUpdatesPanel({
   const homeowner = data?.homeowner ?? fallback?.homeowner ?? ""
   const address = data?.address ?? fallback?.address ?? ""
   const shownMonth = data?.month ?? month
+  // The home's permit check for the month (worst status of its due updates).
+  const homeCheck = permitCheckStatus(data)
 
   return (
     <div className="flex flex-col h-full relative overflow-hidden">
@@ -98,6 +101,7 @@ export function PropertyUpdatesPanel({
                     {data.pending_count} pending
                   </span>
                   <StatusCountBadges overdue={data.overdue_count} isNew={data.new_count} />
+                  {homeCheck && <PermitCheckChip status={homeCheck} title={data.permit_check?.label} />}
                 </>
               ) : (
                 isLoading && <Skeleton className="h-6 w-24 rounded-full" />
@@ -194,7 +198,7 @@ function UpdateRow({ item, active, onOpen }: { item: OutreachListItem; active: b
         <div className="flex flex-wrap items-center gap-1.5">
           <KindBadge kind={item.kind} />
           <StatusBadges overdue={item.overdue} isNew={item.new} />
-          <VerificationChip verification={item.verification} />
+          <VerificationChip source={item} />
         </div>
         <p className="mt-1.5 text-sm font-semibold text-gray-900 dark:text-white break-words">{item.title}</p>
         {item.reason && <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400 line-clamp-2">{item.reason}</p>}

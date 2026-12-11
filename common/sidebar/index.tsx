@@ -39,7 +39,7 @@ export default function Sidebar({ onClose }: SidebarProps) {
     toggleConsent: handleToggleSms,
   } = useSmsConsent();
 
-  // Brokerage membership: fetched once per session (a 404 means "no brokerage"), shared by every
+  // Brokerage membership: fetched once per session (`membership: null` means none), shared by every
   // render of the sidebar. Re-read on navigation only hits the cache unless it was cleared (joining
   // or creating a brokerage clears it).
   const [brokerMember, setBrokerMember] = useState(false);

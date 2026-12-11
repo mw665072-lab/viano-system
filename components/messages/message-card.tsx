@@ -37,13 +37,14 @@ import { ContactedChip, StatusBadges, VerificationChip } from "./status-badges"
 import { MarkContacted } from "./mark-contacted"
 import { RecommendationsSection } from "./recommendations-section"
 import { SystemUpdateCheck } from "./system-update-check"
+import { permitCheckStatus, permitRetrySeconds } from "@/lib/permit-check"
 
 const FONT = { fontFamily: "Manrope, sans-serif" }
 
-// A refused prepare (409 verification_pending) starts the home's permit check on the server; it
-// usually finishes within seconds. Retry with backoff (about 40 s in all), then ask the Realtor to.
-const PERMIT_RETRY_DELAYS_MS = [2000, 3000, 5000, 8000, 10000, 12000]
-const PERMIT_MAX_RETRIES = PERMIT_RETRY_DELAYS_MS.length
+// A refused prepare (409 verification_pending) starts the home's permit check on the server. Ask
+// again after the wait the server gives (retry_after_seconds / Retry-After). The server stops waiting
+// for a check after about a minute; past 3 minutes of waiting here, ask the Realtor to try again.
+const PERMIT_MAX_WAIT_SECONDS = 180
 
 const SECTION_HEADING =
   "flex items-center gap-2 mb-2 text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400"
@@ -52,11 +53,16 @@ export interface MessageCardFlags {
   overdue?: boolean
   isNew?: boolean
   /**
-   * The permit-check basis the list is showing for this update. When the card learns a different
-   * one (the check finished, or preparing the message changed it), the card asks the page to
-   * refetch so the list matches.
+   * The permit check the list is showing for this update (permitCheckKey). When the card learns a
+   * different one (the check finished, or preparing the message changed it), the card asks the page
+   * to refetch so the list matches.
    */
-  verificationBasis?: string | null
+  permitCheck?: string | null
+}
+
+/** What the list and the card compare: the live check status (or, from an older backend, its basis). */
+export function permitCheckKey(source: { verification?: OutreachCard["verification"] }): string | null {
+  return permitCheckStatus({ verification: source.verification }) ?? source.verification?.basis ?? null
 }
 
 interface MessageCardProps {
@@ -146,13 +152,14 @@ function MessageCardBody({
   const [notice, setNotice] = useState<Notice | null>(null)
 
   // Permit check (updates that state a system age). `checking`: the server is checking permits for
-  // this home (409 verification_pending), retried on a timer; `held`: on hold until the home's
-  // System Update Check is answered (409 awaiting_review).
+  // this home (409 verification_pending), asked again after the wait it gives; `held`: on hold until
+  // the home's System Update Check is answered (409 awaiting_review).
   const [checking, setChecking] = useState(false)
   const [checkingStalled, setCheckingStalled] = useState(false)
   const [held, setHeld] = useState(false)
-  const permitTriesRef = useRef(0)
-  const [permitAttempt, setPermitAttempt] = useState(0)
+  // Seconds waited for this check so far, and the server's current wait (shown as "about N seconds").
+  const permitWaitedRef = useRef(0)
+  const [permitWaitSeconds, setPermitWaitSeconds] = useState<number | null>(null)
   const permitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const runPrepareRef = useRef<() => void>(() => {})
   // Never two prepare POSTs at once: a request made while one is in flight runs once it settles.
@@ -243,22 +250,30 @@ function MessageCardBody({
     [onChanged],
   )
 
-  // The permit check is running on the server: try again with backoff, a bounded number of times.
-  const waitForPermitCheck = useCallback(() => {
+  // The permit check is running on the server: ask again after the wait it gives (409 body
+  // retry_after_seconds, or the Retry-After header), up to PERMIT_MAX_WAIT_SECONDS in all.
+  const waitForPermitCheck = useCallback((err: unknown) => {
     setChecking(true)
-    if (permitTriesRef.current >= PERMIT_MAX_RETRIES) {
+    if (permitWaitedRef.current >= PERMIT_MAX_WAIT_SECONDS) {
       setCheckingStalled(true)
+      setPermitWaitSeconds(null)
       return
     }
-    const delay = PERMIT_RETRY_DELAYS_MS[permitTriesRef.current]
-    permitTriesRef.current += 1
-    setPermitAttempt(permitTriesRef.current)
+    const seconds = permitRetrySeconds(err)
+    permitWaitedRef.current += seconds
+    setPermitWaitSeconds(seconds)
     if (permitTimerRef.current) clearTimeout(permitTimerRef.current)
     permitTimerRef.current = setTimeout(() => {
       permitTimerRef.current = null
       if (aliveRef.current) runPrepareRef.current()
-    }, delay)
+    }, seconds * 1000)
   }, [])
+
+  const resetPermitWait = () => {
+    permitWaitedRef.current = 0
+    setPermitWaitSeconds(null)
+    setCheckingStalled(false)
+  }
 
   const markHeld = useCallback(() => {
     setHeld(true)
@@ -286,13 +301,14 @@ function MessageCardBody({
         setCard(c)
         setChecking(false)
         setCheckingStalled(false)
+        setPermitWaitSeconds(null)
         setPrepareError(c.withdrawn || c.draft.status === "ready" ? null : "The message isn't ready yet.")
       })
       .catch((err: unknown) => {
         if (!aliveRef.current || generation !== accessGeneration.current) return
         const code = getOutreachErrorCode(err)
         if (code === "verification_pending") {
-          waitForPermitCheck()
+          waitForPermitCheck(err)
           return
         }
         if (code === "awaiting_review") {
@@ -332,18 +348,18 @@ function MessageCardBody({
 
   // Keep the list in step with the card: when the card's permit status differs from the one the list
   // shows (the check finished, or preparing the message changed it), refetch the list once per status.
-  const listedBasis = flags?.verificationBasis
-  const notifiedBasisRef = useRef<string | null | undefined>(undefined)
+  const listedCheck = flags?.permitCheck
+  const notifiedCheckRef = useRef<string | null | undefined>(undefined)
   useEffect(() => {
-    if (!card || listedBasis === undefined) return
-    const basis = card.verification?.basis ?? null
-    if (basis === listedBasis || notifiedBasisRef.current === basis) return
-    notifiedBasisRef.current = basis
+    if (!card || listedCheck === undefined) return
+    const check = permitCheckKey(card)
+    if (check === listedCheck || notifiedCheckRef.current === check) return
+    notifiedCheckRef.current = check
     onChanged?.()
-  }, [card, listedBasis, onChanged])
+  }, [card, listedCheck, onChanged])
 
   // On hold for a System Update Check: nothing to prepare or copy until it's answered.
-  const isHeld = held || card?.verification?.state === "awaiting_review"
+  const isHeld = held || card?.verification?.check_status === "awaiting_review" || card?.verification?.state === "awaiting_review"
   const needsPrepare = !accessPending && !!card && !card.withdrawn && !isHeld && card.draft.status !== "ready"
 
   // Auto-prepare once per open when the draft is missing or stale.
@@ -424,10 +440,8 @@ function MessageCardBody({
         }
         if (code === "verification_pending") {
           // Checked first; the draft is re-prepared afterwards if the check changed anything.
-          permitTriesRef.current = 0
-          setPermitAttempt(0)
-          setCheckingStalled(false)
-          waitForPermitCheck()
+          resetPermitWait()
+          waitForPermitCheck(err)
           return
         }
         if (err instanceof ApiError && err.status === 404) {
@@ -449,9 +463,7 @@ function MessageCardBody({
   }
 
   const handleCheckAgain = () => {
-    permitTriesRef.current = 0
-    setPermitAttempt(0)
-    setCheckingStalled(false)
+    resetPermitWait()
     setRepreparing(true)
     runPrepare()
   }
@@ -524,7 +536,7 @@ function MessageCardBody({
                 )}
                 <KindBadge kind={card.kind} />
                 <StatusBadges overdue={flags?.overdue && !card.contact} isNew={flags?.isNew && !card.contact} />
-                <VerificationChip verification={card.verification} />
+                <VerificationChip source={card} />
                 {card.contact && (
                   <ContactedChip label={`Contacted on ${formatDay(card.contact.contacted_on, { month: "short", day: "numeric" })}`} />
                 )}
@@ -691,12 +703,12 @@ function MessageCardBody({
                       <>
                         <p className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
                           <Loader2 className="w-4 h-4 animate-spin flex-shrink-0" />
-                          Checking permits for this home before preparing the message…
+                          {permitWaitSeconds != null
+                            ? `Checking permits… about ${permitWaitSeconds} ${permitWaitSeconds === 1 ? "second" : "seconds"}`
+                            : "Checking permits…"}
                         </p>
                         <p className="mt-1 pl-6 text-xs text-gray-500 dark:text-gray-400">
-                          {permitAttempt > 1
-                            ? `Still checking (attempt ${permitAttempt} of ${PERMIT_MAX_RETRIES}). This can take up to a minute.`
-                            : "This usually takes a few seconds."}
+                          The message is prepared for this home once the check finishes.
                         </p>
                       </>
                     )}

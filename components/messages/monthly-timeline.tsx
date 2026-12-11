@@ -5,7 +5,7 @@ import { ApiError, getFriendlyErrorMessage, type OutreachMonthItem, type Outreac
 import { formatDay, formatMonth } from "@/lib/outreach-dates"
 import { MonthSwitcher } from "./month-switcher"
 import { ErrorBox } from "./list-states"
-import { NewBadge } from "./status-badges"
+import { NewBadge, VerificationChip } from "./status-badges"
 
 interface Props {
   month: string | null
@@ -30,7 +30,7 @@ function MessageList({ items, label, onOpenItem }: { items: OutreachMonthItem[];
           <span className="flex flex-wrap items-center gap-2 font-semibold text-gray-900 dark:text-white">{item.title}{item.new && <NewBadge />}</span>
           <span className="mt-1 block text-sm text-gray-600 dark:text-gray-300 break-words">{item.homeowner} · {item.address}</span>
           {item.reason && <span className="mt-1 block text-sm text-gray-500 dark:text-gray-400">{item.reason}</span>}
-          {item.verification && <span className="mt-1 block text-xs text-gray-500">{item.verification.label}</span>}
+          <span className="mt-1.5 flex flex-wrap gap-1.5 empty:hidden"><VerificationChip source={item} /></span>
           <span className="mt-2 inline-block text-sm font-semibold text-orange-600">View message</span>
         </span>
       </button>

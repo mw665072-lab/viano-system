@@ -1,4 +1,4 @@
-import { ApiError, apiRequest, BROKER_CONTEXT_STORAGE_KEY, getCurrentUserId } from './api'
+import { apiRequest, BROKER_CONTEXT_STORAGE_KEY, getCurrentUserId } from './api'
 
 export interface Membership { brokerage_id: string; name: string; role: 'broker' | 'agent'; can_manage: boolean; agent_seat: boolean; property_limit: number }
 export interface Overview { name: string; seat_limit: number; seats_reserved: number; property_limit: number; allocated_properties: number; active_properties: number; stored_properties: number; pending_properties: number; billing_policy: string }
@@ -53,10 +53,10 @@ export const brokerAPI = {
 /**
  * The signed-in user's brokerage membership for the app shell (sidebar nav, upgrade button).
  *
- * A regular agent has no brokerage, and the backend answers 404 (no membership, or brokerage
- * management turned off). That is a normal answer here: it resolves to `null` without throwing or
- * logging, and is never retried. The answer is fetched once per user per browser session (shared
- * by every caller, including StrictMode's second effect run) instead of on every page.
+ * Every signed-in user gets 200: a regular agent (or anyone, with brokerage management turned
+ * off) gets `{ membership: null }`, which resolves to `null`. A 401 is handled by apiRequest (token
+ * refresh, then sign-in). The answer is fetched once per user per browser session (shared by every
+ * caller, including StrictMode's second effect run) instead of on every page.
  *
  * The role from /api/auth/user/me can't tell an invited brokerage agent from an independent one
  * (both are "Realtor"), so the lookup itself has to stay. Brokerage pages call brokerAPI.me()
@@ -82,8 +82,7 @@ export function getBrokerContext(): Promise<Membership | null> {
   const promise = brokerAPI.me().then(
     result => result.membership ?? null,
     (error: unknown) => {
-      if (error instanceof ApiError && error.status === 404) return null
-      // Unknown (network, 5xx): show no brokerage now, ask again next time.
+      // Network or server error: show no brokerage now, ask again next time.
       if (brokerContext?.promise === promise) brokerContext = null
       throw error
     },

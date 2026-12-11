@@ -64,12 +64,36 @@ const processQueue = (error: Error | null, token: string | null = null) => {
 export class ApiError extends Error {
     status: number;
     detail: unknown;
-    constructor(message: string, status: number, detail: unknown) {
+    /**
+     * Seconds the server asks the client to wait before trying again (e.g. a 409
+     * verification_pending), or null when it gave none. See retryAfterSeconds().
+     */
+    retryAfterSeconds: number | null;
+    constructor(message: string, status: number, detail: unknown, retryAfterSeconds: number | null = null) {
         super(message);
         this.name = 'ApiError';
         this.status = status;
         this.detail = detail;
+        this.retryAfterSeconds = retryAfterSeconds;
     }
+}
+
+/**
+ * The wait a failed response asks for: `retry_after_seconds` in the error body first (always
+ * readable), then the Retry-After header (seconds or an HTTP date), which a cross-origin page can
+ * only read when the API exposes it through CORS.
+ */
+function retryAfterSeconds(response: Response, body: unknown): number | null {
+    const seconds = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
+    const obj = body && typeof body === 'object' ? body as Record<string, unknown> : null;
+    const detail = obj?.detail && typeof obj.detail === 'object' ? obj.detail as Record<string, unknown> : null;
+    const fromBody = seconds(detail?.retry_after_seconds) ?? seconds(obj?.retry_after_seconds);
+    if (fromBody !== null) return fromBody;
+    const header = response.headers?.get?.('Retry-After')?.trim();
+    if (!header) return null;
+    if (/^\d+(\.\d+)?$/.test(header)) return Number(header);
+    const at = Date.parse(header);
+    return Number.isFinite(at) ? Math.max(0, (at - Date.now()) / 1000) : null;
 }
 
 /**
@@ -257,7 +281,7 @@ export async function apiRequest<T>(
         if (response.status === 402 && typeof window !== 'undefined' && detail && typeof detail === 'object') {
             window.dispatchEvent(new CustomEvent('viano:billing-denied', { detail }));
         }
-        throw new ApiError(message, response.status, detail);
+        throw new ApiError(message, response.status, detail, retryAfterSeconds(response, body));
     }
 
     return response.json();
@@ -769,7 +793,7 @@ export const outreachAPI = {
 export type PaidFeature = 'permit_verification' | 'property_valuation' | 'sale_enrichment';
 export type VerificationTrigger = 'open_property' | 'insurance_review' | 'manual_refresh';
 export interface BillingLock {
-    feature?: PaidFeature | 'property_creation';
+    feature?: PaidFeature | 'property_creation' | 'add_property';
     code?: string;
     requires_upgrade?: boolean;
     billing_action?: 'upgrade' | 'manage_billing';
@@ -807,6 +831,8 @@ export interface PropertyVerificationStatus {
     latest_request: VerificationRequest | null;
     open_review_count: number;
     capability: FeatureCapability;
+    /** The home's permit check, summarized the same way as the property queue's. */
+    permit_check?: OutreachPermitCheck | null;
 }
 
 export const verificationAPI = {
@@ -1206,6 +1232,16 @@ export interface UserResponse {
     phone_verified?: boolean;
     /** Whether the agent has given express consent to receive automated property-alert SMS. */
     sms_consent?: boolean;
+    /** What the user's plan allows, as the server enforces it (the source of feature access). */
+    capabilities?: UserCapabilities | null;
+}
+
+/** `capabilities` of GET /api/auth/user/me. */
+export interface UserCapabilities {
+    paid: boolean;
+    /** Why paid features are locked (e.g. free_tier, payment_required); null when paid. */
+    reason: string | null;
+    features: Partial<Record<PaidFeature, FeatureCapability>>;
 }
 
 export interface UpdateUserRequest {
@@ -1814,6 +1850,32 @@ export interface OutreachVerification {
     /** Ready-to-show label, e.g. "Checked against permits: no recent replacement found". */
     label: string;
     verification_id: string | null;
+    /** The one status every view reports (list, property queue, card, prepare). Prefer it to `state`. */
+    check_status?: PermitCheckStatus | null;
+}
+
+/**
+ * A permit check's status, the same in every view:
+ * - pending: the check this update waits for is queued or running (prepare answers 409);
+ * - scheduled: checked at the start of its month (a later month);
+ * - verified: checked against permits; nothing changes the stated age;
+ * - not_applicable: no permit lookup by rule (plan, pilot, feature off, no inspection date);
+ * - unavailable: the check couldn't be done; the update uses the inspection and is retried later;
+ * - failed: the check can't be done for this home; no retries left;
+ * - awaiting_review: on hold until the System Update Check is answered.
+ */
+export type PermitCheckStatus =
+    | 'pending' | 'scheduled' | 'verified' | 'not_applicable' | 'unavailable' | 'failed' | 'awaiting_review';
+
+/** A home's permit check, summarized from its updates due this month (worst first). */
+export interface OutreachPermitCheck {
+    /** null when no update due this month states a system age. */
+    status: PermitCheckStatus | null;
+    label: string;
+    due_update_count: number;
+    request_id: string | null;
+    /** Set while `status` is pending. */
+    retry_after_seconds: number | null;
 }
 
 /** Facts from the PropertyLens permit behind a System Update Check. Every field may be missing. */
@@ -1910,6 +1972,8 @@ export interface OutreachPropertyMonthResponse {
     overdue_count: number;
     new_count: number;
     items: OutreachListItem[];
+    /** The home's permit check for the month. */
+    permit_check?: OutreachPermitCheck | null;
 }
 
 export type OutreachDraftStatus = 'ready' | 'not_prepared' | 'stale';
@@ -1936,7 +2000,11 @@ export interface OutreachCard {
     /** Ended by a property transfer, replaced by a system reset, or on billing hold. */
     withdrawn: boolean;
     /** `text` is only present when status is 'ready'. */
-    draft: { status: OutreachDraftStatus; text: string | null; rendered_at: string | null };
+    draft: {
+        status: OutreachDraftStatus; text: string | null; rendered_at: string | null;
+        /** The permit check status the ready draft was prepared with (e.g. "unavailable"). */
+        permit_check?: PermitCheckStatus | null;
+    };
     /** Whether contractor recommendations apply (fetch them with getRecommendations). */
     recommendations_available: boolean;
     anniversary_year: number | null;
@@ -1988,7 +2056,7 @@ export type OutreachErrorCode =
     | 'withdrawn' | 'draft_not_ready' | 'draft_stale' | 'already_contacted' | 'future_date'
     /** On hold until the property's System Update Check is answered. */
     | 'awaiting_review'
-    /** Its permit check is running (the server started it): retry shortly. */
+    /** Its permit check is running (the server started it): retry after `retry_after_seconds`. */
     | 'verification_pending';
 
 // ---- Permit verification (System Update Checks and automatic-update notices) ----
@@ -2144,9 +2212,17 @@ export interface BillingStatusResponse {
     plan: PlanSlug | 'free' | 'brokerage';
     plan_name: string;
     property_limit: number;
-    /** Count of scheduled messages currently paused for billing reasons. */
+    /** Count of scheduled messages currently paused for billing reasons. Same as paused_count. */
     suspended_message_count: number;
+    /** free | active | past_due | canceled (or Stripe's own status, e.g. incomplete). */
+    status?: string;
+    /** Why upcoming messages are paused, or null when nothing is paused. */
+    paused_reason?: MessagesPausedReason | null;
+    /** Messages paused for a billing reason; 0 whenever paused_reason is null. */
+    paused_count?: number;
 }
+
+export type MessagesPausedReason = 'payment_failed' | 'subscription_canceled' | 'cancel_scheduled' | (string & {});
 
 /** Response from GET /api/billing/can-add-property. */
 export interface CanAddPropertyResponse extends BillingLock {

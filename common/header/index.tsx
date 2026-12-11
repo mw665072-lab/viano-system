@@ -3,14 +3,64 @@
 import { useState } from "react"
 import Image from "next/image"
 import Link from "next/link"
-import { Menu, Plus } from "lucide-react"
+import { Lock, Menu, Plus } from "lucide-react"
 import { getStoredUserInfo } from "@/lib/api"
 import { useCurrentUser } from "@/lib/current-user"
+import { useUploadQuotaData } from "@/lib/dashboard-data"
+import { billingLockBlocker } from "@/lib/property-quota"
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuLabel,
+    DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { headerTitle, type PageMeta } from "@/lib/page-meta"
 import { ThemeToggle } from "@/common/theme/theme-toggle"
 
 const ADD_PROPERTY_HREF = "/manage-properties/add-properties"
 const ADD_PROPERTY_LABEL = "Add New Property"
+const BILLING_HREF = "/profile#billing"
+
+/**
+ * "Add New Property": a link, or, while the quota carries a billing_lock, a disabled control that
+ * opens the reason and a link to billing. The quota is the shared dashboard read (one request).
+ */
+function AddPropertyControl({ className, label }: { className: string; label: string }) {
+    const { data: quota } = useUploadQuotaData()
+    const lock = quota?.billing_lock ? billingLockBlocker(quota.billing_lock) : null
+    if (!lock) {
+        return (
+            <Link href={ADD_PROPERTY_HREF} aria-label={ADD_PROPERTY_LABEL} className={className}>
+                <Plus className="h-5 w-5 min-[1152px]:h-4 min-[1152px]:w-4" aria-hidden="true" />
+                <span className={label}>{ADD_PROPERTY_LABEL}</span>
+            </Link>
+        )
+    }
+    return (
+        <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+                <button
+                    type="button"
+                    aria-disabled="true"
+                    aria-label={`${ADD_PROPERTY_LABEL} (unavailable)`}
+                    title={lock.message}
+                    className={`${className} !bg-gray-300 !text-gray-600 dark:!bg-white/15 dark:!text-gray-400 hover:!opacity-100`}
+                >
+                    <Lock className="h-5 w-5 min-[1152px]:h-4 min-[1152px]:w-4" aria-hidden="true" />
+                    <span className={label}>{ADD_PROPERTY_LABEL}</span>
+                </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-72 p-3">
+                <DropdownMenuLabel className="p-0 text-sm font-semibold">Adding properties is paused</DropdownMenuLabel>
+                <p className="mt-1 text-sm text-muted-foreground">{lock.message}</p>
+                <DropdownMenuItem asChild className="mt-3 justify-center rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-white focus:bg-primary-hover focus:text-white">
+                    <Link href={BILLING_HREF}>Go to billing</Link>
+                </DropdownMenuItem>
+            </DropdownMenuContent>
+        </DropdownMenu>
+    )
+}
 
 interface PageHeaderProps {
     /** The page's entry in lib/page-meta.ts. */
@@ -68,14 +118,10 @@ export function PageHeader({ meta, isProfilePage = false, onToggleSidebar }: Pag
                 />
                 <div className="flex items-center gap-2.5">
                     {showAddProperty && (
-                        <Link
-                            href={ADD_PROPERTY_HREF}
-                            aria-label={ADD_PROPERTY_LABEL}
+                        <AddPropertyControl
                             className="inline-flex items-center justify-center gap-2 h-11 w-11 sm:w-auto sm:px-4 rounded-xl bg-primary text-white font-semibold text-sm hover:opacity-90 transition-opacity"
-                        >
-                            <Plus className="w-5 h-5" aria-hidden="true" />
-                            <span className="hidden sm:inline">{ADD_PROPERTY_LABEL}</span>
-                        </Link>
+                            label="hidden sm:inline"
+                        />
                     )}
                     <button
                         type="button"
@@ -138,14 +184,10 @@ export function PageHeader({ meta, isProfilePage = false, onToggleSidebar }: Pag
                 <div className="flex flex-none items-center gap-4">
                     <ThemeToggle variant="light" />
                     {showAddProperty && (
-                        <Link
-                            href={ADD_PROPERTY_HREF}
-                            aria-label={ADD_PROPERTY_LABEL}
+                        <AddPropertyControl
                             className="inline-flex h-11 w-11 flex-none items-center justify-center gap-2 rounded-xl bg-primary text-[15px] font-semibold text-white hover:bg-primary-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-header min-[1152px]:w-auto min-[1152px]:px-5"
-                        >
-                            <Plus className="h-5 w-5 min-[1152px]:h-4 min-[1152px]:w-4" aria-hidden="true" />
-                            <span className="hidden min-[1152px]:inline">{ADD_PROPERTY_LABEL}</span>
-                        </Link>
+                            label="hidden min-[1152px]:inline"
+                        />
                     )}
                     <Link
                         href="/profile"
