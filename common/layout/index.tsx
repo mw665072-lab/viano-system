@@ -56,6 +56,9 @@ const Layout = ({ children }: LayoutProps) => {
         return null;
     }
 
+    // The brokerage overview owns its sidebar and header, after the same auth gate.
+    if (pathname === "/broker") return <>{children}</>;
+
     const toggleSidebar = () => setIsSidebarOpen(open => !open);
 
     return (

@@ -1,2 +1,2 @@
-import BrokerDashboard from '@/components/broker/broker-dashboard'
-export default function Page() { return <BrokerDashboard /> }
+import BrokerOverview from '@/components/broker/broker-overview'
+export default function Page() { return <BrokerOverview /> }

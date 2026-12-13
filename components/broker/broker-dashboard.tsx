@@ -46,6 +46,8 @@ function AgentRow({ agent, bid, changed }: { agent: Agent; bid: string; changed:
 }
 
 function Agents({ bid }: { bid: string }) {
+  const inviteEmail = useRef<HTMLInputElement>(null)
+  useEffect(() => { if (window.location.hash === '#invite') inviteEmail.current?.focus() }, [])
   const [offset, setOffset] = useState(0)
   const fetcher = useCallback(() => brokerAPI.agents(bid, offset), [bid, offset])
   const data = useKeyedRequest(`${bid}:${offset}`, fetcher)
@@ -61,7 +63,7 @@ function Agents({ bid }: { bid: string }) {
   }
   return <div className="space-y-5"><h2 className="text-xl font-semibold">Agents and invitations</h2>
     <form className={panel} onSubmit={invite}><h3 className="font-semibold">Invite an agent</h3><p className="text-sm">An invitation reserves one seat for seven days. Share the generated link with the agent; no email is sent automatically.</p>
-      <label className="block">Agent email<input className={input} type="email" required maxLength={320} value={email} onChange={e => setEmail(e.target.value)} /></label>
+      <label className="block">Agent email<input ref={inviteEmail} id="invite" className={input} type="email" required maxLength={320} value={email} onChange={e => setEmail(e.target.value)} /></label>
       <label className="block">Initial property allocation<input className={input} type="number" min={0} max={100000} required value={allocation} onChange={e => setAllocation(e.target.value)} /></label>
       <button className={button} disabled={busy}>Create invitation</button>
       {inviteLink && <label className="block">Invitation link — copy and share<input aria-label="Invitation link" className={input} readOnly value={inviteLink} onFocus={e => e.target.select()} /></label>}

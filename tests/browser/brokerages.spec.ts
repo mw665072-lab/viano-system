@@ -11,7 +11,7 @@ async function setup(page: Page, role = 'broker') {
   await page.addInitScript(() => { localStorage.setItem('authToken', 'test-token'); localStorage.setItem('userId', 'test-user'); localStorage.setItem('userName', 'Test User') })
   await page.route('**/*', async route => {
     const req = route.request(), url = new URL(req.url()), path = url.pathname
-    if (!path.startsWith('/api/')) return url.origin === 'http://127.0.0.1:3100' ? route.continue() : route.abort()
+    if (!path.startsWith('/api/')) return url.origin === new URL(test.info().project.use.baseURL!).origin ? route.continue() : route.abort()
     const send = (data: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(data) })
     const body = req.postData() ? req.postDataJSON() as Record<string, unknown> : {}
     expect(req.headers().authorization).toBe('Bearer test-token')
@@ -21,6 +21,7 @@ async function setup(page: Page, role = 'broker') {
     if (path === '/api/billing/status') return send({ has_subscription: false, capabilities: {} })
     if (path === '/api/brokerages/me') return send({ membership: state.role === 'none' ? null : { brokerage_id: 'firm', name: 'Harbor Realty', role: state.role, can_manage: state.role === 'broker', agent_seat: state.role === 'agent', property_limit: 2 } })
     if (path === '/api/brokerages/firm/overview') return send({ name: 'Harbor Realty', seat_limit: 5, seats_reserved: 2, property_limit: 10, allocated_properties: 4, active_properties: 1, stored_properties: 0, pending_properties: 0, billing_policy: 'individual_subscriptions' })
+    if (path === '/api/brokerages/firm/billing') return send({ test_mode: true, plans: [], subscription: { plan: 'test', active: true, mode: 'test', status: 'active', monthly_price_cents: 0, current_period_end: null, cancel_at_period_end: false, revision: 1 }, quotes: [] })
     if (path === '/api/brokerages/firm/agents') return send({ items: agents, invitations: state.invited ? [{ invitation_id: 'inv', email: 'new@example.com', expires_at: '2026-12-07', property_limit: 1 }] : [] })
     if (path === '/api/brokerages/firm/invitations') { state.invited = true; return send({ token: 'invitation-token-123456789', expires_at: '2026-12-07' }) }
     if (path === '/api/brokerages/firm/invitations/inv/revoke') { state.invited = false; return send({ status: 'revoked' }) }
@@ -47,7 +48,7 @@ async function setup(page: Page, role = 'broker') {
 test('broker overview and property history are read only', async ({ page }, testInfo) => {
   const state = await setup(page)
   await page.goto('/broker')
-  await expect(page.getByRole('heading', { name: 'Portfolio overview' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Portfolio', exact: true })).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('broker-desktop.png'), fullPage: true })
   await page.getByRole('link', { name: 'Properties', exact: true }).click()
   await page.getByRole('link', { name: 'Client Home', exact: true }).click()
@@ -120,9 +121,9 @@ test('pending delivery cleanup is visible and mobile layout fits', async ({ page
   expect(state.writes).toEqual([])
 })
 
-test('users without membership see no portfolio', async ({ page }) => {
+test('users without membership return to the agent dashboard', async ({ page }) => {
   await setup(page, 'none')
   await page.goto('/broker')
-  await expect(page.getByText(/You do not have an active brokerage membership/)).toBeVisible()
+  await expect(page).toHaveURL(/\/dashboard$/)
   await expect(page.getByRole('link', { name: 'Agents', exact: true })).toHaveCount(0)
 })
