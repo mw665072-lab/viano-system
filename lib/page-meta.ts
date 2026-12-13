@@ -35,6 +35,7 @@ const PAGES: Record<string, PageMeta> = {
     "/messages": { title: "Messages" },
     "/messages/contacted": { title: "Recently Contacted", breadcrumb: [MESSAGES] },
     "/messages/celebrations": { title: "Reconnection Opportunities", breadcrumb: [MESSAGES] },
+    "/properties": { title: "Manage Properties" },
     "/manage-properties": { title: "Manage Properties" },
     "/manage-properties/add-properties": { title: "Add Property", breadcrumb: [MANAGE_PROPERTIES], hideAddProperty: true },
     "/shield": { title: "Shield" },
@@ -49,6 +50,8 @@ const PAGES: Record<string, PageMeta> = {
 
 /** Sections whose sub-paths are the same page (brokerage tabs, billing results, the message redirect). */
 const SECTIONS: [prefix: string, page: string][] = [
+    ["/properties/", "/properties"],
+    ["/manage-properties/", "/manage-properties"],
     ["/broker/", "/broker"],
     ["/billing/", "/billing"],
     ["/messages/property/", "/messages"],

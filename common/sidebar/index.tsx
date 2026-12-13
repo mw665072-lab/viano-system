@@ -67,7 +67,7 @@ export default function Sidebar({ onClose }: SidebarProps) {
     // The dashboard's "View all" pages.
     if (['/recent-alerts', '/requiring-action', '/top-appreciating-properties', '/upcoming-touchpoints'].some(p => pathname.startsWith(p))) return 'dashboard';
     if (pathname.startsWith('/messages')) return 'messages';
-    if (pathname.startsWith('/manage-properties') || pathname.startsWith('/add-properties')) return 'properties';
+    if (pathname.startsWith('/manage-properties') || pathname.startsWith('/properties') || pathname.startsWith('/add-properties')) return 'properties';
     if (pathname.startsWith('/shield')) return 'shield';
     if (pathname.startsWith('/contractors')) return 'contractors';
     if (pathname.startsWith('/profile')) return 'profile';

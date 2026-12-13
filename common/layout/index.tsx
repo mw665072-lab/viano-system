@@ -95,7 +95,7 @@ const Layout = ({ children }: LayoutProps) => {
                     {/* The only scrolling area; on phones it sits between the top bar and the tab bar. */}
                     <main className={`mobile-scroll relative flex-1 overflow-y-auto w-full ${pathname === "/manage-properties/add-properties"
                         ? "bg-white dark:bg-[#1a1a1a]"
-                        : SELF_PADDED.includes(pathname)
+                        : (SELF_PADDED.includes(pathname) || pathname === "/manage-properties" || pathname.startsWith("/properties") || (pathname.startsWith("/manage-properties/") && !pathname.includes("add-properties")))
                             ? "bg-page"
                             : "bg-[#F8F9FB] dark:bg-[#0f0f0f] px-4 md:px-6 lg:px-8 py-4"}`}>
                         {children}

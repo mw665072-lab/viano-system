@@ -51,6 +51,7 @@ export function useMessagesPage() {
   const monthParam = searchParams.get("month")
   const idParam = searchParams.get("id") ?? searchParams.get("item")
   const propertyParam = searchParams.get("property")
+  const clientFilter = searchParams.get("client")
   const view: MessagesView = parseView(searchParams.get("view") ?? (propertyParam && !idParam ? "client" : null))
   const [today] = useState(todayISO)
   const [kind, setKind] = useState<string | null>(null)
@@ -64,14 +65,19 @@ export function useMessagesPage() {
   const [session, setSession] = useState<Record<string, SessionSent>>({})
   const sessionIds = useMemo(() => new Set(Object.keys(session)), [session])
 
-  const allGroups = useMemo(() => groupQueue(monthReq.data, today, { exclude: sessionIds }), [monthReq.data, today, sessionIds])
-  const groups = useMemo(() => groupQueue(monthReq.data, today, { exclude: sessionIds, kind }), [monthReq.data, today, sessionIds, kind])
+  const scopedMonth = useMemo(() => !clientFilter || !monthReq.data ? monthReq.data : {
+    ...monthReq.data,
+    items: monthReq.data.items?.filter(item => item.property_id === clientFilter),
+    overdue_items: monthReq.data.overdue_items?.filter(item => item.property_id === clientFilter),
+  }, [monthReq.data, clientFilter])
+  const allGroups = useMemo(() => groupQueue(scopedMonth, today, { exclude: sessionIds }), [scopedMonth, today, sessionIds])
+  const groups = useMemo(() => groupQueue(scopedMonth, today, { exclude: sessionIds, kind }), [scopedMonth, today, sessionIds, kind])
   const order = useMemo(() => queueOrder(groups), [groups])
   const pending = useMemo(() => queueOrder(allGroups), [allGroups])
   const clients = useMemo(() => clientGroups(order, today), [order, today])
   const types = useMemo(() => typeOptions(pending), [pending])
   const sessionItems = useMemo(() => Object.values(session).map((entry) => entry.item), [session])
-  const sent = useMemo(() => sentList(contactedReq.data?.items ?? [], sessionItems), [contactedReq.data, sessionItems])
+  const sent = useMemo(() => sentList(contactedReq.data?.items ?? [], sessionItems).filter(item => !clientFilter || item.property_id === clientFilter), [contactedReq.data, sessionItems, clientFilter])
 
   // The selection. Without an id: the property's first message (older links), else the view's first.
   const fromProperty = propertyParam && !idParam ? pending.find((item) => item.property_id === propertyParam)?.item_id ?? null : null
@@ -231,6 +237,8 @@ export function useMessagesPage() {
   }, [])
 
   return {
+    clientFilter,
+    clearClientHref: hrefWith({ client: null, property: null, id: null }),
     today,
     month,
     monthParam,

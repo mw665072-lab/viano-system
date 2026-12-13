@@ -325,3 +325,16 @@ for (const theme of ['light', 'dark'] as const) {
     await page.screenshot({ path: testInfo.outputPath(`phone-390-${theme}-anniversary.png`) })
   })
 }
+
+
+test('a property message link filters the client queue and can show all clients', async ({ page, baseURL }) => {
+  await signIn(page, 'light', new URL(baseURL!).origin)
+  await page.setViewportSize({width:1440,height:900})
+  await page.goto('/messages?view=client&property=p-m1&client=p-m1')
+  await expect(page.getByText('Messages for this client', {exact:true})).toBeVisible()
+  const queue = page.getByRole('tabpanel')
+  await expect(queue.getByText('Marcus Reed', {exact:true})).toBeVisible()
+  await expect(queue.getByText('Priya Shah', {exact:true})).toHaveCount(0)
+  await page.getByRole('link', {name:'Show all clients'}).click()
+  await expect(queue.getByText('Priya Shah', {exact:true})).toBeVisible()
+})

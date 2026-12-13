@@ -22,6 +22,8 @@ import {
 import { propertyAPI, getFriendlyErrorMessage, type TouchpointDetailResponse } from "@/lib/api"
 import { Skeleton } from "@/components/ui/skeleton"
 
+import { SystemsModal } from "@/components/manage-properties/detail/systems-modal"
+
 const PRIORITY_STYLES: Record<number, { bg: string; text: string; border: string; label: string }> = {
   3: { bg: "bg-emerald-50 dark:bg-emerald-500/15", text: "text-emerald-700 dark:text-emerald-400", border: "border-emerald-200 dark:border-emerald-500/30", label: "Low priority" },
   2: { bg: "bg-orange-50 dark:bg-orange-500/15", text: "text-orange-700 dark:text-orange-400", border: "border-orange-200 dark:border-orange-500/30", label: "Medium priority" },
@@ -55,6 +57,7 @@ export function AlertDetailModal({ messageId, open, onClose }: AlertDetailModalP
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [detail, setDetail] = useState<TouchpointDetailResponse | null>(null)
+  const [systemsOpen, setSystemsOpen] = useState(false)
   const [copied, setCopied] = useState(false)
   const [cardUrl, setCardUrl] = useState<string | null>(null)
   const [cardLoading, setCardLoading] = useState(false)
@@ -127,7 +130,7 @@ export function AlertDetailModal({ messageId, open, onClose }: AlertDetailModalP
   useEffect(() => {
     if (!open) return
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose()
+      if (e.key === "Escape" && !systemsOpen) onClose()
     }
     document.addEventListener("keydown", onKeyDown)
     const prevOverflow = document.body.style.overflow
@@ -136,7 +139,7 @@ export function AlertDetailModal({ messageId, open, onClose }: AlertDetailModalP
       document.removeEventListener("keydown", onKeyDown)
       document.body.style.overflow = prevOverflow
     }
-  }, [open, onClose])
+  }, [open, onClose, systemsOpen])
 
   const handleCopy = useCallback(async () => {
     const text = detail?.client_message || detail?.message_text || ""
@@ -247,6 +250,8 @@ export function AlertDetailModal({ messageId, open, onClose }: AlertDetailModalP
 
           {!accessLoading && !accessError && detailRevision === accessRevision && detail && detail.message_id === messageId && !isLoading && !error && (
             <>
+              <button className="property-link" onClick={() => setSystemsOpen(true)}>View systems</button>
+              {systemsOpen && <SystemsModal property={{ id: detail.property_id, client: detail.client_name, address: detail.property_address }} onClose={() => setSystemsOpen(false)} />}
               {/* Meta row */}
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-gray-500 dark:text-gray-400">
                 {detail.scheduled_for && (

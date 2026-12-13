@@ -7,6 +7,9 @@ import { propertyAPI, RequiringActionProperty, FlaggedSystem } from "@/lib/api"
 import { errorMessage, useRequiringAction } from "@/lib/dashboard-data"
 import { Skeleton } from "@/components/ui/skeleton"
 
+import { SystemIcon } from "@/components/manage-properties/detail/system-icon"
+import { SystemsModal } from "@/components/manage-properties/detail/systems-modal"
+
 const ITEMS_PER_PAGE = 15
 
 function getTagStyle(alertTier: string, percentageUsed: number) {
@@ -63,6 +66,7 @@ function flattenFlaggedItems(data: RequiringActionProperty[]) {
 }
 
 export default function RequiringActionPage() {
+  const [systemsProperty, setSystemsProperty] = useState<RequiringActionProperty | null>(null)
   const request = useRequiringAction()
   const data = request.data ?? []
   const isLoading = request.isLoading
@@ -224,13 +228,14 @@ export default function RequiringActionPage() {
                     <p className="text-xs text-gray-400 dark:text-gray-400 mt-0.5 truncate" style={{ fontFamily: "Manrope, sans-serif" }}>
                       {property.location}
                     </p>
+                    <button className="property-link" onClick={() => setSystemsProperty(property)}>View systems</button>
                   </div>
                   <div className="w-[120px] flex items-center justify-center">
                     <span
-                      className={`inline-flex items-center px-3 py-1 text-[11px] font-bold rounded-full border ${tagStyle.bg} ${tagStyle.text} ${tagStyle.border} whitespace-nowrap`}
+                      className={`inline-flex items-center gap-2 px-3 py-1 text-[11px] font-bold rounded-full border ${tagStyle.bg} ${tagStyle.text} ${tagStyle.border} whitespace-nowrap`}
                       style={{ fontFamily: "Manrope, sans-serif" }}
                     >
-                      {tagLabel}
+                      <SystemIcon system={system} />{tagLabel}
                     </span>
                   </div>
                   <div className="min-w-0">
@@ -288,6 +293,7 @@ export default function RequiringActionPage() {
                       <p className="text-xs text-gray-400 dark:text-gray-400 mt-0.5 truncate" style={{ fontFamily: "Manrope, sans-serif" }}>
                         {property.location}
                       </p>
+                      <button className="property-link" onClick={() => setSystemsProperty(property)}>View systems</button>
                     </div>
                     <button
                       onClick={() => handleDismiss(system.system_id)}
@@ -306,10 +312,10 @@ export default function RequiringActionPage() {
                   {/* System tag */}
                   <div className="mt-3 flex items-center gap-2 flex-wrap">
                     <span
-                      className={`inline-flex items-center px-3 py-1 text-[11px] font-bold rounded-full border ${tagStyle.bg} ${tagStyle.text} ${tagStyle.border} whitespace-nowrap`}
+                      className={`inline-flex items-center gap-2 px-3 py-1 text-[11px] font-bold rounded-full border ${tagStyle.bg} ${tagStyle.text} ${tagStyle.border} whitespace-nowrap`}
                       style={{ fontFamily: "Manrope, sans-serif" }}
                     >
-                      {tagLabel}
+                      <SystemIcon system={system} />{tagLabel}
                     </span>
                   </div>
 
@@ -359,6 +365,7 @@ export default function RequiringActionPage() {
           )}
         </>
       )}
+    {systemsProperty && <SystemsModal property={{ id: systemsProperty.property_id, client: systemsProperty.client_name, address: [systemsProperty.address, systemsProperty.location].filter(Boolean).join(", ") }} onClose={() => setSystemsProperty(null)} onChanged={request.refresh} />}
     </div>
   )
 }

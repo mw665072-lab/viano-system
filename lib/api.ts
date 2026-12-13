@@ -880,8 +880,8 @@ export const systemsAPI = {
     /**
      * Get all systems for a property with ages and alert tiers
      */
-    getSystems: (propertyId: string) =>
-        apiRequest<SystemResponse[]>(`/api/property/my-properties/${propertyId}/systems`),
+    getSystems: (propertyId: string, signal?: AbortSignal) =>
+        apiRequest<SystemResponse[]>(`/api/property/my-properties/${propertyId}/systems`, { signal }),
 
     /**
      * Reset a system's age after replacement

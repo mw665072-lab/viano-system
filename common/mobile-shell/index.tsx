@@ -5,6 +5,7 @@ import Link from "next/link"
 import { useCallback, useState } from "react"
 import { Building2, Home, MessageSquare, Plus, Search, User, type LucideIcon } from "lucide-react"
 import { useUserName } from "@/common/header"
+import { ThemeToggle } from "@/common/theme/theme-toggle"
 import { useOutreachMonth } from "@/lib/dashboard-data"
 import { headerTitle, type PageMeta } from "@/lib/page-meta"
 import { ClientSearch } from "./client-search"
@@ -38,6 +39,7 @@ export function MobileTopBar({ meta }: { meta: PageMeta }) {
           <span aria-hidden="true" className="text-[22px] font-bold leading-none tracking-[-0.01em] text-ink">viano</span>
         </Link>
         <div className="flex items-center gap-1">
+          <ThemeToggle />
           <button
             type="button"
             onClick={() => setSearchOpen(true)}
@@ -91,7 +93,7 @@ export function activeTab(pathname: string): string | null {
   if (pathname === "/dashboard" || ["/requiring-action", "/top-appreciating-properties", "/recent-alerts", "/upcoming-touchpoints"].some(p => pathname.startsWith(p))) return "home"
   if (pathname.startsWith("/messages")) return "messages"
   if (pathname.startsWith("/manage-properties/add-properties")) return "add"
-  if (pathname.startsWith("/manage-properties")) return "properties"
+  if (pathname.startsWith("/manage-properties") || pathname.startsWith("/properties")) return "properties"
   if (pathname.startsWith("/profile")) return "profile"
   return null
 }

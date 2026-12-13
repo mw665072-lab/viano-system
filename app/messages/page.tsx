@@ -1,6 +1,7 @@
 "use client"
 
 import React, { Suspense } from "react"
+import Link from "next/link"
 import { DesktopMessages } from "@/components/messages/workspace/desktop"
 import { MobileMessages } from "@/components/messages/workspace/mobile"
 import { useMediaQuery } from "@/components/messages/workspace/parts"
@@ -19,7 +20,7 @@ import { useMessagesPage } from "@/components/messages/workspace/use-messages"
 function MessagesWorkspace() {
   const isDesktop = useMediaQuery("(min-width: 768px)")
   const m = useMessagesPage()
-  return <div className="h-full font-manrope text-ink">{isDesktop ? <DesktopMessages m={m} /> : <MobileMessages m={m} />}</div>
+  return <div className="h-full flex flex-col font-manrope text-ink">{m.clientFilter && <div className="flex items-center justify-between gap-3 border-b border-surface-border bg-surface px-6 text-sm"><span>Messages for this client</span><Link className="inline-flex min-h-11 items-center text-primary-strong font-bold" href={m.clearClientHref}>Show all clients</Link></div>}<div className="min-h-0 flex-1">{isDesktop ? <DesktopMessages m={m} /> : <MobileMessages m={m} />}</div></div>
 }
 
 export default function MessagesPage() {
