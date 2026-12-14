@@ -8,7 +8,7 @@ import { ArrowLeft, Loader2, CheckCircle, XCircle } from "lucide-react"
 import { authAPI, billingAPI, UpdateUserRequest, getCurrentUserId, updateStoredUserName, SMS_CONSENT_TEXT, getFriendlyErrorMessage } from "@/lib/api"
 import { Input } from "@/components/ui/input"
 import { OTPInput } from "@/components/ui/otp-input"
-import { UpgradeModal } from "@/components/billing/upgrade-modal"
+import { usePlanUpgrade } from "@/components/billing/use-plan-upgrade"
 import { PhoneInput, Country, DEFAULT_COUNTRY, toE164, isValidPhone, parsePhone } from "@/components/ui/phone-input"
 import { useSmsConsent } from "@/common/sms-consent/sms-consent-provider"
 import { ProfileOverview } from "@/components/profile/overview"
@@ -27,7 +27,7 @@ export default function ProfilePage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isBillingLoading, setIsBillingLoading] = useState(false);
-  const [upgradeOpen, setUpgradeOpen] = useState(false);
+  const { upgrade: handleUpgrade } = usePlanUpgrade();
   const [profile, setProfile] = useState<ProfileData>({
     name: "",
     role: "",
@@ -113,7 +113,7 @@ export default function ProfilePage() {
     return () => { live = false; };
   }, [profileRevision]);
 
-  const handleUpgrade = () => setUpgradeOpen(true);
+
 
   const handleManageBilling = async () => {
     const userId = getCurrentUserId();
@@ -465,11 +465,7 @@ export default function ProfilePage() {
         verify={openOtpModal} upgrade={handleUpgrade} billing={handleManageBilling}
         billingBusy={isBillingLoading} />
 
-      <UpgradeModal
-        open={upgradeOpen}
-        onClose={() => setUpgradeOpen(false)}
-        onChanged={() => window.dispatchEvent(new Event("viano:billing-changed"))}
-      />
+
 
       {/* Edit Profile Modal */}
       {isEditModalOpen && (

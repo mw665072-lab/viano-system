@@ -14,7 +14,7 @@ import { pageMetaFor } from "@/lib/page-meta";
 
 
 /** Pages that set their own padding (the dashboard's spacing differs on phones and desktop). */
-const SELF_PADDED = ["/dashboard", "/messages", "/profile", "/requiring-action", "/top-appreciating-properties"];
+const SELF_PADDED = ["/dashboard", "/messages", "/profile", "/requiring-action", "/top-appreciating-properties", "/billing"];
 
 interface LayoutProps {
     children: ReactNode;
@@ -94,7 +94,7 @@ const Layout = ({ children }: LayoutProps) => {
 
                 <div className="flex-1 flex flex-col overflow-hidden">
                     {/* Phones: the brand bar. 768px and up: the page header. */}
-                    {["/requiring-action", "/top-appreciating-properties"].includes(pathname) ? <div className="md:hidden grid grid-cols-[1fr_auto_1fr] items-center px-4 py-3 border-b border-surface-border bg-surface text-ink"><Link href="/dashboard" className="flex min-h-11 items-center text-sm text-ink-muted">&lsaquo; Home</Link><h1 className="text-[17px] font-extrabold">{pathname === "/requiring-action" ? "Needs attention" : "Top appreciating"}</h1></div> : pathname === "/manage-properties/add-properties" ? <div className="md:hidden grid grid-cols-[1fr_auto_1fr] items-center px-4 py-4 border-b border-surface-border bg-surface text-ink"><Link href="/manage-properties" className="text-sm text-ink-muted">&lsaquo; Properties</Link><span className="text-[17px] font-extrabold">Add property</span></div> : <MobileTopBar meta={pageMetaFor(pathname)} />}
+                    {["/requiring-action", "/top-appreciating-properties", "/billing"].includes(pathname) ? <div className="md:hidden grid grid-cols-[1fr_auto_1fr] items-center px-4 py-3 border-b border-surface-border bg-surface text-ink"><Link href={pathname === "/billing" ? "/profile" : "/dashboard"} className="flex min-h-11 items-center text-sm text-ink-muted">&lsaquo; {pathname === "/billing" ? "Profile" : "Home"}</Link><h1 className="text-[17px] font-extrabold">{pathname === "/billing" ? "Plans & billing" : pathname === "/requiring-action" ? "Needs attention" : "Top appreciating"}</h1></div> : pathname === "/manage-properties/add-properties" ? <div className="md:hidden grid grid-cols-[1fr_auto_1fr] items-center px-4 py-4 border-b border-surface-border bg-surface text-ink"><Link href="/manage-properties" className="text-sm text-ink-muted">&lsaquo; Properties</Link><span className="text-[17px] font-extrabold">Add property</span></div> : <MobileTopBar meta={pageMetaFor(pathname)} />}
                     <div className="desktop-task-header hidden md:contents">
                         {pathname === "/" ? (
                             <Navbar onToggleSidebar={toggleSidebar} />

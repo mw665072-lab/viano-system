@@ -181,10 +181,12 @@ export default function Sidebar({ onClose }: SidebarProps) {
         </nav>
 
         {/* Upgrade Plan, right under the links: opens the plans. Nothing to offer on the top plan. */}
-        {!isTopPlan && (
+        {(!isTopPlan || pathname === "/billing") && (
           <button
             type="button"
             onClick={handleUpgrade}
+            aria-current={pathname === "/billing" ? "page" : undefined}
+            style={pathname === "/billing" ? { outline: "2px solid var(--primary)", outlineOffset: "3px" } : undefined}
             className="mt-[22px] h-11 w-full flex items-center justify-center gap-2 rounded-xl px-4 bg-primary hover:bg-primary-strong transition-colors text-sm font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
           >
             <Sparkles size={18} className="flex-shrink-0" aria-hidden="true" />

@@ -44,7 +44,7 @@ const PAGES: Record<string, PageMeta> = {
     "/top-appreciating-properties": { title: "Top Appreciating Properties", breadcrumb: [DASHBOARD] },
     "/recent-alerts": { title: "Property Alerts", breadcrumb: [DASHBOARD] },
     "/upcoming-touchpoints": { title: "Upcoming Touchpoints", breadcrumb: [DASHBOARD] },
-    "/billing": { title: "Billing" },
+    "/billing": { title: "Plans & billing" },
     "/broker": { title: "Brokerage" },
 }
 

@@ -5,22 +5,20 @@ import { usePathname, useRouter } from "next/navigation"
 import { getBrokerContext } from "@/lib/brokerages"
 import { useBillingStatus } from "@/lib/dashboard-data"
 import { useCapabilities } from "./capabilities"
-import { UpgradeModal } from "./upgrade-modal"
 
 /** The highest individual plan: nothing to upgrade to. */
 export const TOP_PLAN = "elite"
 
 /**
  * Where "Upgrade Plan" goes, the same everywhere: a brokerage admin opens the brokerage plans page,
- * a brokerage-funded agent sees their billing (the brokerage sets the allocation), everyone else gets
- * the plan picker. Render `modal` once next to the control that calls `upgrade`.
+ * other agents open Plans & billing (including brokerage-funded allocations).
+ * `modal` remains null for existing callers that rendered the former picker.
  */
 export function usePlanUpgrade() {
     const router = useRouter()
     const pathname = usePathname()
     const { fundingSource } = useCapabilities()
     const billing = useBillingStatus()
-    const [open, setOpen] = useState(false)
     const [brokerAdmin, setBrokerAdmin] = useState(false)
 
     // Membership is cached for the session; re-read on navigation only hits the cache.
@@ -36,8 +34,7 @@ export function usePlanUpgrade() {
     const brokerageFunded = fundingSource === "brokerage"
     const upgrade = () => {
         if (brokerAdmin) router.push("/broker/plans")
-        else if (brokerageFunded) router.push("/profile#billing")
-        else setOpen(true)
+        else router.push("/billing")
     }
 
     return {
@@ -49,6 +46,6 @@ export function usePlanUpgrade() {
         isTopPlan: !brokerAdmin && !brokerageFunded && billing.data?.plan === TOP_PLAN,
         planName: billing.data?.plan_name ?? null,
         billing,
-        modal: <UpgradeModal open={open} onClose={() => setOpen(false)} onChanged={() => { void billing.refresh() }} />,
+        modal: null,
     }
 }

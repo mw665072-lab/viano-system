@@ -159,6 +159,13 @@
   --primary-strong: #C65F05;
   --primary-tint: #FFFAF5;
   --appreciation-tip-ink: #5C2E00;
+  --billing-recommended: #FFFCF8;
+  --billing-custom: #1C1C1C;
+  --billing-custom-ink: #FFFFFF;
+  --billing-custom-muted: #D1D5DB;
+  --billing-contact: #FFFFFF;
+  --billing-contact-ink: #1C1C1C;
+  --billing-backdrop: #00000080;
   --success: #10B981;
   --success-ink: #0F7A47;
   --danger-ink: #B42318;
@@ -180,6 +187,7 @@
 
 .dark {
   --appreciation-tip-ink: #F6C58F;
+  --billing-recommended: #2B2116;
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.205 0 0);

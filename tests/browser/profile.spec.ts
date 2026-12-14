@@ -29,7 +29,7 @@ for (const theme of ['light', 'dark']) {
     test(`desktop ${theme} ${broker ? 'brokerage' : 'agent'}`, async ({ page }) => {
       await page.setViewportSize({ width: 1440, height: 1100 })
       await setup(page, theme, broker)
-      await expect(page.locator('.pf-banner')).toHaveCount(broker ? 0 : 1)
+      await expect(page.locator('.billing-banner')).toHaveCount(broker ? 0 : 1)
       await expect(page.locator('a[aria-current="page"][href="/profile"]:visible').first()).toBeVisible()
       await expect(page.locator('.pf-activity').first().getByRole('listitem')).toHaveCount(3)
       await page.screenshot({ path: `.preview/profile-desktop-${broker ? 'brokerage' : 'agent'}-${theme}.png` })

@@ -94,7 +94,7 @@ export function activeTab(pathname: string): string | null {
   if (pathname.startsWith("/messages")) return "messages"
   if (pathname.startsWith("/manage-properties/add-properties")) return "add"
   if (pathname.startsWith("/manage-properties") || pathname.startsWith("/properties")) return "properties"
-  if (pathname.startsWith("/profile")) return "profile"
+  if (pathname.startsWith("/profile") || pathname.startsWith("/billing")) return "profile"
   return null
 }
 

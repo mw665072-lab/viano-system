@@ -17,7 +17,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 
 const FONT = { fontFamily: "Manrope, sans-serif" }
 
-const CUSTOM_CONTACT_HREF = "mailto:sales@viano.io?subject=Custom%20plan%20inquiry"
+import { CUSTOM_CONTACT_HREF, PLAN_PRESENTATION } from "@/lib/billing-view"
 
 const PLAN_ICONS: Record<PlanSlug, React.ComponentType<{ size?: number; className?: string }>> = {
   core: Star,
@@ -26,11 +26,7 @@ const PLAN_ICONS: Record<PlanSlug, React.ComponentType<{ size?: number; classNam
 }
 
 /** Extra plan features, listed after the property limit every card shows. */
-const PLAN_META: Record<PlanSlug, { popular?: boolean; features?: string[] }> = {
-  core: {},
-  pro: { popular: true, features: ["Priority support"] },
-  elite: {},
-}
+const PLAN_META = PLAN_PRESENTATION
 
 function formatCents(amount: number, currency = "usd"): string {
   return new Intl.NumberFormat("en-US", {
