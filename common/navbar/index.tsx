@@ -5,7 +5,7 @@ import { Menu } from 'lucide-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { useRouter } from 'next/navigation';
-import { getStoredUserInfo, authAPI } from '@/lib/api';
+import { getStoredUserInfo, authAPI, updateStoredUserName } from '@/lib/api';
 import Image from 'next/image';
 
 type NavbarProps = {
@@ -58,7 +58,7 @@ export default function WelcomeHeader({ onToggleSidebar }: NavbarProps) {
 
             // Store the name for future use
             if (typeof window !== 'undefined') {
-              localStorage.setItem('userName', fullName);
+              updateStoredUserName(fullName);
             }
 
             setUserData({

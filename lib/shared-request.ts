@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react"
-import { onAuthCleared } from "./api"
+import { onAuthCleared, getCurrentUserId } from "./api"
 
 /**
  * A small shared request cache, so several components (and React StrictMode's double effect run)
@@ -36,7 +36,7 @@ const EMPTY: SharedSnapshot<never> = Object.freeze({ data: undefined, hasData: f
 const entries = new Map<string, Entry<unknown>>()
 
 function scope(key: string): string {
-  const user = typeof window === "undefined" ? null : window.localStorage.getItem("userId")
+  const user = getCurrentUserId()
   return `${user ?? "anonymous"}|${key}`
 }
 

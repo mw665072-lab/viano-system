@@ -30,7 +30,7 @@ const NGROK_HEADERS: HeadersInit =
     API_BASE_URL.includes('ngrok') ? { 'ngrok-skip-browser-warning': 'true' } : {};
 
 function buildFetchHeaders(overrides: HeadersInit = {}, withJson = true): HeadersInit {
-    const token = typeof window !== 'undefined' ? localStorage.getItem('authToken') : null;
+    const token = getAuthToken();
 
     return {
         ...(withJson ? { 'Content-Type': 'application/json' } : {}),
@@ -185,7 +185,7 @@ export async function apiRequest<T>(
 
     // Initial 401 interceptor
     if (response.status === 401 && endpoint !== '/api/auth/login' && endpoint !== '/api/auth/signup' && endpoint !== '/api/auth/refresh' && endpoint !== '/api/auth/brokerage/login' && endpoint !== '/api/auth/brokerage/signup') {
-        const refreshToken = typeof window !== 'undefined' ? localStorage.getItem('refreshToken') : null;
+        const refreshToken = typeof window !== 'undefined' ? getAuthStorage().getItem('refreshToken') : null;
 
         if (!refreshToken) {
             // No refresh token, force logout (and come back here after logging in)
@@ -236,7 +236,7 @@ export async function apiRequest<T>(
                 const newAccessToken = refreshData.access_token;
 
                 if (typeof window !== 'undefined' && newAccessToken) {
-                    localStorage.setItem('authToken', newAccessToken);
+                    getAuthStorage().setItem('authToken', newAccessToken);
                 }
 
                 // Process the queue and let other requests know
@@ -289,6 +289,14 @@ export async function apiRequest<T>(
 
 // ============ AUTHENTICATION APIs =============
 export const authAPI = {
+    forgotPassword: (email: string) =>
+        apiRequest<{ success: boolean; message: string; recovery_id: string }>('/api/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email }) }),
+    verifyResetCode: (recovery_id: string, code: string) =>
+        apiRequest<{ success: boolean; message: string; reset_token: string; expires_in: number }>('/api/auth/verify-reset-code', { method: 'POST', body: JSON.stringify({ recovery_id, code }) }),
+    resendResetCode: (recovery_id: string) =>
+        apiRequest<{ success: boolean; message: string }>('/api/auth/resend-reset-code', { method: 'POST', body: JSON.stringify({ recovery_id }) }),
+    resetPassword: (reset_token: string, new_password: string, confirm_password: string) =>
+        apiRequest<{ success: boolean; message: string }>('/api/auth/reset-password', { method: 'POST', body: JSON.stringify({ reset_token, new_password, confirm_password }) }),
     brokerageSignup: (data: SignUpRequest & { company_name: string; email_otp: string }) =>
         apiRequest<SignUpResponse>('/api/auth/brokerage/signup', { method: 'POST', body: JSON.stringify(data) }),
     brokerageLogin: (data: { email: string; password: string }) =>
@@ -1188,7 +1196,7 @@ export const utilityAPI = {
 // Auth Types
 export interface SignUpRequest {
     email: string;
-    username: string;
+    username?: string;
     password: string;
     first_name: string;
     last_name: string;
@@ -2570,7 +2578,7 @@ export function onAuthCleared(listener: () => void): () => void {
  */
 export function getCurrentUserId(): string | null {
     if (typeof window === 'undefined') return null;
-    return localStorage.getItem('userId');
+    return getAuthStorage().getItem('userId');
 }
 
 /**
@@ -2578,7 +2586,7 @@ export function getCurrentUserId(): string | null {
  */
 export function isAuthenticated(): boolean {
     if (typeof window === 'undefined') return false;
-    return !!localStorage.getItem('userId');
+    return !!getCurrentUserId();
 }
 
 /**
@@ -2586,7 +2594,7 @@ export function isAuthenticated(): boolean {
  */
 export function getAuthToken(): string | null {
     if (typeof window === 'undefined') return null;
-    return localStorage.getItem('authToken');
+    return getAuthStorage().getItem('authToken');
 }
 
 /**
@@ -2597,32 +2605,41 @@ export function clearAuth(): void {
     authClearedListeners.forEach(listener => listener());
     try { sessionStorage.removeItem(BROKER_CONTEXT_STORAGE_KEY); } catch { /* storage unavailable */ }
     try { localStorage.removeItem(CAPABILITIES_STORAGE_KEY); } catch { /* storage unavailable */ }
-    localStorage.removeItem('userId');
-    localStorage.removeItem('userEmail');
-    localStorage.removeItem('userName');
-    localStorage.removeItem('authToken');
-    localStorage.removeItem('refreshToken');
+    for (const storage of [localStorage, sessionStorage]) {
+        for (const key of AUTH_STORAGE_KEYS) storage.removeItem(key);
+    }
 }
 
 /**
  * Save auth data after login
  */
-export function saveAuth(loginResponse: LoginResponse): void {
+const AUTH_STORAGE_KEYS = ['userId', 'userEmail', 'userName', 'authToken', 'refreshToken'] as const;
+
+/** Unchecked keep-signed-in uses this tab's session; existing logins remain persistent. */
+function getAuthStorage(): Storage {
+    return sessionStorage.getItem('userId') ? sessionStorage : localStorage;
+}
+
+export function updateStoredUserName(name: string): void {
+    if (typeof window !== 'undefined') getAuthStorage().setItem('userName', name);
+}
+
+export function saveAuth(loginResponse: LoginResponse, persistent = true): void {
     if (typeof window === 'undefined') return;
-    // A different account: never start from the previous user's saved access or brokerage lookup.
-    if (localStorage.getItem('userId') !== loginResponse.user_id) {
+    if (getCurrentUserId() !== loginResponse.user_id) {
+        authClearedListeners.forEach(listener => listener());
         try { localStorage.removeItem(CAPABILITIES_STORAGE_KEY); } catch { /* storage unavailable */ }
         try { sessionStorage.removeItem(BROKER_CONTEXT_STORAGE_KEY); } catch { /* storage unavailable */ }
     }
-    localStorage.setItem('userId', loginResponse.user_id);
-    localStorage.setItem('userEmail', loginResponse.email);
-    localStorage.setItem('userName', `${loginResponse.first_name} ${loginResponse.last_name}`);
-    if (loginResponse.access_token) {
-        localStorage.setItem('authToken', loginResponse.access_token);
+    for (const storage of [localStorage, sessionStorage]) {
+        for (const key of AUTH_STORAGE_KEYS) storage.removeItem(key);
     }
-    if (loginResponse.refresh_token) {
-        localStorage.setItem('refreshToken', loginResponse.refresh_token);
-    }
+    const storage = persistent ? localStorage : sessionStorage;
+    storage.setItem('userId', loginResponse.user_id);
+    storage.setItem('userEmail', loginResponse.email);
+    storage.setItem('userName', `${loginResponse.first_name} ${loginResponse.last_name}`);
+    if (loginResponse.access_token) storage.setItem('authToken', loginResponse.access_token);
+    if (loginResponse.refresh_token) storage.setItem('refreshToken', loginResponse.refresh_token);
 }
 
 /**
@@ -2633,9 +2650,9 @@ export function getStoredUserInfo(): { userId: string | null; email: string | nu
         return { userId: null, email: null, name: null };
     }
     return {
-        userId: localStorage.getItem('userId'),
-        email: localStorage.getItem('userEmail'),
-        name: localStorage.getItem('userName'),
+        userId: getAuthStorage().getItem('userId'),
+        email: getAuthStorage().getItem('userEmail'),
+        name: getAuthStorage().getItem('userName'),
     };
 }
 

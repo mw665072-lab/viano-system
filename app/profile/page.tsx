@@ -9,7 +9,7 @@ import { StatusBadge } from "@/components/ui/status-badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ArrowLeft, ChevronRight, Loader2, CheckCircle, XCircle, Mail, Smartphone } from "lucide-react"
 import Image from "next/image"
-import { authAPI, processAPI, propertyAPI, billingAPI, UserResponse, ProcessSummaryResponse, PropertyResponse, BillingStatusResponse, UpdateUserRequest, getCurrentUserId, SMS_CONSENT_TEXT, getFriendlyErrorMessage } from "@/lib/api"
+import { authAPI, processAPI, propertyAPI, billingAPI, UserResponse, ProcessSummaryResponse, PropertyResponse, BillingStatusResponse, UpdateUserRequest, getCurrentUserId, updateStoredUserName, SMS_CONSENT_TEXT, getFriendlyErrorMessage } from "@/lib/api"
 import { messagesPausedNotice, usedProperties } from "@/lib/property-quota"
 import { PlanLimitNotice } from "@/components/billing/plan-limit-notice"
 import { CreditCard, ExternalLink, ShieldCheck, Zap, MessageSquare, AlertTriangle } from "lucide-react"
@@ -478,7 +478,7 @@ export default function ProfilePage() {
 
       // Update localStorage name
       if (typeof window !== 'undefined') {
-        localStorage.setItem('userName', `${updatedUser.first_name || ''} ${updatedUser.last_name || ''}`.trim());
+        updateStoredUserName(`${updatedUser.first_name || ''} ${updatedUser.last_name || ''}`.trim());
       }
       updateCurrentUser(user => ({ ...user, first_name: updatedUser.first_name, last_name: updatedUser.last_name }));
 
@@ -561,7 +561,7 @@ export default function ProfilePage() {
 
       // Update localStorage name
       if (typeof window !== 'undefined') {
-        localStorage.setItem('userName', `${result.user.first_name || ''} ${result.user.last_name || ''}`.trim());
+        updateStoredUserName(`${result.user.first_name || ''} ${result.user.last_name || ''}`.trim());
       }
       updateCurrentUser(() => result.user);
 

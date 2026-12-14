@@ -24,12 +24,12 @@ function storage(entries = {}) {
 }
 
 // The real lib/api.ts with in-memory storage. It must load on its own: no runtime imports.
-function loadApi(local, session) {
+function loadApi(local, session, extra = {}) {
     const context = vm.createContext({
         console, setTimeout, clearTimeout, Date,
         process: { env: { NEXT_PUBLIC_API_URL: 'https://backend.invalid' } },
         localStorage: local, sessionStorage: session,
-        window: { dispatchEvent() {} }, CustomEvent: class {},
+        window: { dispatchEvent() {} }, CustomEvent: class {}, ...extra,
     })
     const source = readFileSync(resolve(root, 'lib/api.ts'), 'utf8')
     const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
@@ -78,4 +78,56 @@ test('signing in again as the same user keeps the saved access', () => {
     api.saveAuth(login('user-a'))
 
     assert.equal(local.getItem(CAPABILITIES), savedAccess('user-a'))
+})
+
+test('unchecked keep-me-logged-in stores credentials only in session and signout clears them', () => {
+    const local = storage({ userId: 'old', authToken: 'old-token', refreshToken: 'old-refresh' })
+    const session = storage()
+    const api = loadApi(local, session)
+    api.saveAuth({ ...login('session-user'), refresh_token: 'session-refresh' }, false)
+    assert.equal(local.getItem('authToken'), null)
+    assert.equal(local.getItem('refreshToken'), null)
+    assert.equal(local.getItem('userId'), null)
+    assert.equal(session.getItem('authToken'), 'jwt')
+    assert.equal(api.getCurrentUserId(), 'session-user')
+    assert.equal(api.getAuthToken(), 'jwt')
+    assert.equal(api.isAuthenticated(), true)
+    api.updateStoredUserName('Updated Name')
+    assert.equal(api.getStoredUserInfo().name, 'Updated Name')
+    assert.equal(local.getItem('userName'), null)
+    api.clearAuth()
+    assert.equal(session.getItem('authToken'), null)
+    assert.equal(session.getItem('refreshToken'), null)
+    assert.equal(api.isAuthenticated(), false)
+})
+
+test('persistent login replaces session credentials without retaining old refresh tokens', () => {
+    const local = storage()
+    const session = storage({ userId: 'old', authToken: 'old', refreshToken: 'old-refresh' })
+    const api = loadApi(local, session)
+    api.saveAuth(login('persistent'), true)
+    assert.equal(session.getItem('userId'), null)
+    assert.equal(session.getItem('refreshToken'), null)
+    assert.equal(local.getItem('userId'), 'persistent')
+    assert.equal(api.getAuthToken(), 'jwt')
+    assert.equal(local.getItem('refreshToken'), null)
+})
+
+test('session login sends bearer headers and keeps refreshed tokens in session storage', async () => {
+    const local = storage()
+    const session = storage()
+    const requests = []
+    const api = loadApi(local, session, { fetch: async (url, options) => {
+        requests.push({ url, options })
+        if (url.endsWith('/refresh')) return { ok: true, status: 200, json: async () => ({ access_token: 'new-token' }) }
+        if (requests.length === 1) return { ok: false, status: 401 }
+        return { ok: true, status: 200, json: async () => ({ user_id: 'session-user' }) }
+    } })
+    api.saveAuth({ ...login('session-user'), refresh_token: 'session-refresh' }, false)
+    await api.authAPI.getUser()
+    assert.equal(requests[0].options.headers.Authorization, 'Bearer jwt')
+    assert.equal(JSON.parse(requests[1].options.body).refresh_token, 'session-refresh')
+    assert.equal(requests[2].options.headers.Authorization, 'Bearer new-token')
+    assert.equal(session.getItem('authToken'), 'new-token')
+    assert.equal(local.getItem('authToken'), null)
 })

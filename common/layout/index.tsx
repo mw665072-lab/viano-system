@@ -36,7 +36,7 @@ const Layout = ({ children }: LayoutProps) => {
     const router = useRouter();
 
     // Auth and landing pages should bypass the sidebar/navbar layout
-    const isAuthPage = ["/broker/login", "/broker/signup", "/broker/invitation"].includes(pathname) || pathname === "/login" || pathname === "/signup" || pathname === "/" || pathname === "/landing-page";
+    const isAuthPage = ["/forgot-password", "/broker/login", "/broker/signup", "/broker/invitation"].includes(pathname) || pathname === "/sign-up" || pathname.startsWith("/sign-up/") || pathname === "/login" || pathname === "/signup" || pathname === "/" || pathname === "/landing-page";
 
     useEffect(() => {
         if (!isAuthPage && !isAuthenticated()) {

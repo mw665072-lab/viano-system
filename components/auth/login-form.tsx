@@ -179,6 +179,8 @@ function LoginContent({ brokerage }: { brokerage: boolean }) {
                 </button>
               </div>
 
+              <Link href={brokerage ? "/forgot-password?account=broker" : "/forgot-password"} className="text-sm text-primary underline">Forgot password?</Link>
+
               {/* Remember Me */}
               <div className="flex items-center justify-end text-xs text-gray-400">
                 <label className="flex items-center gap-2 cursor-pointer select-none">
