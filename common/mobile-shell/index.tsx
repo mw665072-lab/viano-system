@@ -19,7 +19,7 @@ import { useMobileChromeHidden } from "./chrome"
 
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
 
-export function MobileTopBar({ meta }: { meta: PageMeta }) {
+export function MobileTopBar({ meta, hideHeading = false }: { meta: PageMeta; hideHeading?: boolean }) {
   const { firstName, fullName, initials } = useUserName()
   const [searchOpen, setSearchOpen] = useState(false)
   const closeSearch = useCallback(() => setSearchOpen(false), [])
@@ -32,7 +32,7 @@ export function MobileTopBar({ meta }: { meta: PageMeta }) {
   return (
     <div className="flex-none border-b border-header-border bg-surface font-manrope md:hidden">
       {/* The page's title, for screen readers: the bar shows the brand instead. */}
-      <h1 className="sr-only">{headerTitle(meta, firstName)}</h1>
+      {!hideHeading && <h1 className="sr-only">{headerTitle(meta, firstName)}</h1>}
       <div className="flex items-center justify-between gap-3 px-4 py-3">
         <Link href="/dashboard" aria-label="Viano home" className={`flex min-h-11 items-center gap-2 rounded-lg ${FOCUS}`}>
           <Image src="/logo-mark.svg" alt="" width={30} height={30} priority className="h-[30px] w-[30px] object-contain" />
@@ -94,7 +94,7 @@ export function activeTab(pathname: string): string | null {
   if (pathname.startsWith("/messages")) return "messages"
   if (pathname.startsWith("/manage-properties/add-properties")) return "add"
   if (pathname.startsWith("/manage-properties") || pathname.startsWith("/properties")) return "properties"
-  if (pathname.startsWith("/profile") || pathname.startsWith("/billing")) return "profile"
+  if (pathname === "/shield" || pathname.startsWith("/profile") || pathname.startsWith("/billing")) return "profile"
   return null
 }
 

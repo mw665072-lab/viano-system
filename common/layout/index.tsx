@@ -10,11 +10,12 @@ import Sidebar from "../sidebar";
 import { PageHeader } from "../header";
 import { MobileTabBar, MobileTopBar } from "../mobile-shell";
 import { isAuthenticated, loginUrlFor } from "@/lib/api";
-import { pageMetaFor } from "@/lib/page-meta";
+import { PageState, usePageState } from "./page-state";
+import { pageMetaFor, NOT_FOUND } from "@/lib/page-meta";
 
 
 /** Pages that set their own padding (the dashboard's spacing differs on phones and desktop). */
-const SELF_PADDED = ["/dashboard", "/messages", "/profile", "/requiring-action", "/top-appreciating-properties", "/billing"];
+const SELF_PADDED = ["/shield", "/dashboard", "/messages", "/profile", "/requiring-action", "/top-appreciating-properties", "/billing"];
 
 interface LayoutProps {
     children: ReactNode;
@@ -28,6 +29,8 @@ interface ShellHeaderProps {
 /** The page header from the route config; the query only matters for add-properties (?draft= is the review step). */
 function ShellHeader({ pathname, onToggleSidebar }: ShellHeaderProps) {
     const searchParams = useSearchParams();
+    const { notFound } = usePageState();
+    if (notFound) return <PageHeader meta={NOT_FOUND} onToggleSidebar={onToggleSidebar} />;
     if (pathname === "/manage-properties/add-properties") return <AddPropertyHeader onToggleSidebar={onToggleSidebar} />;
     return <PageHeader meta={pageMetaFor(pathname, searchParams)} isProfilePage={pathname === "/profile"} onToggleSidebar={onToggleSidebar} />;
 }
@@ -39,6 +42,12 @@ function AddPropertyHeader({ onToggleSidebar }: { onToggleSidebar: () => void })
 }
 
 const Layout = ({ children }: LayoutProps) => {
+    const [notFound, setNotFound] = useState(false);
+    return <PageState.Provider value={{ notFound, setNotFound }}><AppLayout>{children}</AppLayout></PageState.Provider>;
+};
+
+const AppLayout = ({ children }: LayoutProps) => {
+    const { notFound } = usePageState();
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
     const [isCheckingAuth, setIsCheckingAuth] = useState(true);
     const pathname = usePathname();
@@ -48,21 +57,24 @@ const Layout = ({ children }: LayoutProps) => {
     const isAuthPage = ["/forgot-password", "/broker/login", "/broker/signup", "/broker/invitation"].includes(pathname) || pathname === "/sign-up" || pathname.startsWith("/sign-up/") || pathname === "/login" || pathname === "/signup" || pathname === "/" || pathname === "/landing-page";
 
     useEffect(() => {
-        if (!isAuthPage && !isAuthenticated()) {
+        const timer = setTimeout(() => {
+        if (!isAuthPage && !notFound && !isAuthenticated()) {
             // Come back to this exact page (e.g. the monthly SMS link) after logging in.
             const returnPath = window.location.pathname + window.location.search;
             router.replace(pathname.startsWith("/broker") && pathname !== "/broker/register" ? `/broker/login?next=${encodeURIComponent(returnPath)}` : loginUrlFor(returnPath));
         } else {
             setIsCheckingAuth(false);
         }
-    }, [pathname, isAuthPage, router]);
+        }, 0);
+        return () => clearTimeout(timer);
+    }, [pathname, isAuthPage, notFound, router]);
 
-    if (isAuthPage) {
+    if (isAuthPage || (notFound && !isAuthenticated())) {
         return <>{children}</>;
     }
 
     if (isCheckingAuth) {
-        return null;
+        return <div hidden>{children}</div>;
     }
 
     // The brokerage overview owns its sidebar and header, after the same auth gate.
@@ -76,7 +88,7 @@ const Layout = ({ children }: LayoutProps) => {
             <div className="flex flex-1 overflow-hidden">
                 {/* Sidebar - hidden on mobile */}
                 <div className="hidden lg:block">
-                    <Sidebar />
+                    <Sidebar inactive={notFound} />
                 </div>
 
                 {/* Tablet sidebar overlay (768–1023px); phones use the tab bar instead */}
@@ -87,14 +99,14 @@ const Layout = ({ children }: LayoutProps) => {
                             onClick={() => setIsSidebarOpen(false)}
                         />
                         <div className="fixed left-0 top-0 bottom-0 z-50 hidden md:block lg:hidden">
-                            <Sidebar onClose={() => setIsSidebarOpen(false)} />
+                            <Sidebar inactive={notFound} onClose={() => setIsSidebarOpen(false)} />
                         </div>
                     </>
                 )}
 
                 <div className="flex-1 flex flex-col overflow-hidden">
                     {/* Phones: the brand bar. 768px and up: the page header. */}
-                    {["/requiring-action", "/top-appreciating-properties", "/billing"].includes(pathname) ? <div className="md:hidden grid grid-cols-[1fr_auto_1fr] items-center px-4 py-3 border-b border-surface-border bg-surface text-ink"><Link href={pathname === "/billing" ? "/profile" : "/dashboard"} className="flex min-h-11 items-center text-sm text-ink-muted">&lsaquo; {pathname === "/billing" ? "Profile" : "Home"}</Link><h1 className="text-[17px] font-extrabold">{pathname === "/billing" ? "Plans & billing" : pathname === "/requiring-action" ? "Needs attention" : "Top appreciating"}</h1></div> : pathname === "/manage-properties/add-properties" ? <div className="md:hidden grid grid-cols-[1fr_auto_1fr] items-center px-4 py-4 border-b border-surface-border bg-surface text-ink"><Link href="/manage-properties" className="text-sm text-ink-muted">&lsaquo; Properties</Link><span className="text-[17px] font-extrabold">Add property</span></div> : <MobileTopBar meta={pageMetaFor(pathname)} />}
+                    {pathname === "/shield" && !notFound ? <div className="md:hidden grid grid-cols-[1fr_auto_1fr] items-center px-4 py-3 border-b border-surface-border bg-surface text-ink"><Link href="/profile" className="flex min-h-11 items-center text-sm text-ink-muted">&lsaquo; Profile</Link><span className="text-[17px] font-extrabold">Shield</span></div> : !notFound && ["/requiring-action", "/top-appreciating-properties", "/billing"].includes(pathname) ? <div className="md:hidden grid grid-cols-[1fr_auto_1fr] items-center px-4 py-3 border-b border-surface-border bg-surface text-ink"><Link href={pathname === "/billing" ? "/profile" : "/dashboard"} className="flex min-h-11 items-center text-sm text-ink-muted">&lsaquo; {pathname === "/billing" ? "Profile" : "Home"}</Link><h1 className="text-[17px] font-extrabold">{pathname === "/billing" ? "Plans & billing" : pathname === "/requiring-action" ? "Needs attention" : "Top appreciating"}</h1></div> : pathname === "/manage-properties/add-properties" ? <div className="md:hidden grid grid-cols-[1fr_auto_1fr] items-center px-4 py-4 border-b border-surface-border bg-surface text-ink"><Link href="/manage-properties" className="text-sm text-ink-muted">&lsaquo; Properties</Link><span className="text-[17px] font-extrabold">Add property</span></div> : <MobileTopBar meta={notFound ? NOT_FOUND : pageMetaFor(pathname)} hideHeading={notFound} />}
                     <div className="desktop-task-header hidden md:contents">
                         {pathname === "/" ? (
                             <Navbar onToggleSidebar={toggleSidebar} />
@@ -107,12 +119,12 @@ const Layout = ({ children }: LayoutProps) => {
                     {/* The only scrolling area; on phones it sits between the top bar and the tab bar. */}
                     <main className={`mobile-scroll relative flex-1 overflow-y-auto w-full ${pathname === "/manage-properties/add-properties"
                         ? "bg-page"
-                        : (SELF_PADDED.includes(pathname) || pathname === "/manage-properties" || pathname.startsWith("/properties") || (pathname.startsWith("/manage-properties/") && !pathname.includes("add-properties")))
+                        : (notFound || SELF_PADDED.includes(pathname) || pathname === "/manage-properties" || pathname.startsWith("/properties") || (pathname.startsWith("/manage-properties/") && !pathname.includes("add-properties")))
                             ? "bg-page"
                             : "bg-[#F8F9FB] dark:bg-[#0f0f0f] px-4 md:px-6 lg:px-8 py-4"}`}>
                         {children}
                     </main>
-                    {pathname !== "/manage-properties/add-properties" && <MobileTabBar pathname={pathname} />}
+                    {pathname !== "/manage-properties/add-properties" && <MobileTabBar pathname={notFound ? "" : pathname} />}
                 </div>
             </div>
         </div>

@@ -13,9 +13,10 @@ import { useState, useEffect, useRef } from 'react';
 
 interface SidebarProps {
   onClose?: () => void;
+  inactive?: boolean;
 }
 
-export default function Sidebar({ onClose }: SidebarProps) {
+export default function Sidebar({ onClose, inactive = false }: SidebarProps) {
   const router = useRouter();
   const pathname = usePathname();
   const [storedName] = useState(() => getStoredUserInfo().name ?? '');
@@ -75,7 +76,7 @@ export default function Sidebar({ onClose }: SidebarProps) {
     return null;
   };
 
-  const activeItem = getActiveId();
+  const activeItem = inactive ? null : getActiveId();
 
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cancelClose = () => {

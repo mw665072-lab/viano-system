@@ -1,7 +1,7 @@
 "use client";
 import { useCapabilities } from "@/components/billing/capabilities";
 import React, { useEffect, useState, useCallback, Suspense } from 'react'
-import { useRouter, useSearchParams, useParams, usePathname } from 'next/navigation';
+import { notFound, useRouter, useSearchParams, useParams, usePathname } from 'next/navigation';
 import { PropertiesWorkspace } from '@/components/manage-properties/workspace';
 
 import { fetchUserProcesses, fetchUserProperties } from '@/lib/dashboard-data';
@@ -656,6 +656,8 @@ const Page = () => {
         isTransferred: selectedProperty.isTransferred,
         transferredAt: selectedProperty.transferredAt,
     } : null;
+
+    if (selectedId && !isLoading && !error && !selectedProperty) notFound();
 
     return (
         <div className="properties-page h-full min-h-0 bg-page text-ink font-manrope">

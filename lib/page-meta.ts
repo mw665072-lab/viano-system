@@ -28,7 +28,7 @@ const DASHBOARD: Crumb = { label: "Dashboard", href: "/dashboard" }
 const MESSAGES: Crumb = { label: "Messages", href: "/messages" }
 const MANAGE_PROPERTIES: Crumb = { label: "Manage Properties", href: "/manage-properties" }
 
-export const NOT_FOUND: PageMeta = { title: "Page Not Found" }
+export const NOT_FOUND: PageMeta = { title: "Page not found" }
 
 const PAGES: Record<string, PageMeta> = {
     "/dashboard": { title: "Dashboard", greeting: true },
