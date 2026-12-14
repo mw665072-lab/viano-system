@@ -123,6 +123,12 @@ export function PageHeader({ meta, isProfilePage = false, onToggleSidebar }: Pag
                             label="hidden sm:inline"
                         />
                     )}
+                    {isProfilePage && (
+                        <Link href="/profile" aria-label={profileLabel} aria-current="page"
+                            className="flex h-10 w-10 items-center justify-center rounded-full bg-header-avatar text-header-foreground text-sm font-semibold ring-2 ring-primary focus-visible:outline-none focus-visible:ring-offset-2">
+                            {initials}
+                        </Link>
+                    )}
                     <button
                         type="button"
                         onClick={onToggleSidebar}
