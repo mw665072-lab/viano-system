@@ -1,371 +1,88 @@
 "use client"
 
-import React, { useState, useCallback } from "react"
-import { X, AlertTriangle, Loader2, CheckCircle2 } from "lucide-react"
-import Image from "next/image"
-import { propertyAPI, RequiringActionProperty, FlaggedSystem } from "@/lib/api"
-import { errorMessage, useRequiringAction } from "@/lib/dashboard-data"
-import { Skeleton } from "@/components/ui/skeleton"
-
+import { Suspense, useRef, useState } from "react"
+import Link from "next/link"
+import { useRouter, useSearchParams } from "next/navigation"
+import { Info, X } from "lucide-react"
+import { propertyAPI } from "@/lib/api"
+import { errorMessage, useRequiringAction, useUpcomingTouchpoints } from "@/lib/dashboard-data"
+import { getSystemTone, sortedSystems, systemLabels, systemName } from "@/lib/home-systems"
+import { formatSystemType } from "@/lib/system-status"
 import { SystemIcon } from "@/components/manage-properties/detail/system-icon"
-import { SystemsModal } from "@/components/manage-properties/detail/systems-modal"
+import "./attention.css"
 
-const ITEMS_PER_PAGE = 15
-
-function getTagStyle(alertTier: string, percentageUsed: number) {
-  const isTier2 = alertTier === "Tier 2"
-  if (isTier2) {
-    return { bg: "bg-red-50 dark:bg-red-500/15", text: "text-red-600 dark:text-red-400", border: "border-red-200 dark:border-red-500/30" }
-  }
-  if (percentageUsed >= 80) {
-    return { bg: "bg-orange-50 dark:bg-orange-500/15", text: "text-orange-600 dark:text-orange-400", border: "border-orange-200 dark:border-orange-500/30" }
-  }
-  if (percentageUsed >= 60) {
-    return { bg: "bg-amber-50 dark:bg-amber-500/15", text: "text-amber-600 dark:text-amber-400", border: "border-amber-200 dark:border-amber-500/30" }
-  }
-  if (percentageUsed >= 40) {
-    return { bg: "bg-blue-50 dark:bg-blue-500/15", text: "text-blue-600 dark:text-blue-400", border: "border-blue-200 dark:border-blue-500/30" }
-  }
-  return { bg: "bg-emerald-50 dark:bg-emerald-500/15", text: "text-emerald-600 dark:text-emerald-400", border: "border-emerald-200 dark:border-emerald-500/30" }
-}
-
-function getSystemLabel(systemType: string) {
-  const labels: Record<string, string> = {
-    roof_shingle: "Roof",
-    roof_tile: "Roof",
-    roof_metal: "Roof",
-    roof_flat: "Roof",
-    water_heater: "Water Heater",
-    hvac: "HVAC",
-    ac: "A/C",
-    electrical: "Electrical",
-    plumbing: "Plumbing",
-    anniversary: "Anniversary",
-    equity: "Equity",
-  }
-  return (
-    labels[systemType] ||
-    systemType.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
-  )
-}
-
-function flattenFlaggedItems(data: RequiringActionProperty[]) {
-  const items: Array<{ property: RequiringActionProperty; system: FlaggedSystem }> = []
-  data.forEach((property) => {
-    property.flagged_systems.forEach((system) => {
-      items.push({ property, system })
-    })
-  })
-  items.sort((a, b) => {
-    const aTier = a.system.alert_tier === "Tier 2" ? 0 : 1
-    const bTier = b.system.alert_tier === "Tier 2" ? 0 : 1
-    if (aTier !== bTier) return aTier - bTier
-    return b.system.percentage_used - a.system.percentage_used
-  })
-  return items
-}
+const PAGE_SIZE = 5
+const category = (type: string) => type === "hvac" || type === "ac" ? "hvac" : type === "water_heater" ? "water_heater" : "other"
+const labels: Record<string, string> = { hvac: "HVAC", water_heater: "Water heater", other: "Other" }
 
 export default function RequiringActionPage() {
-  const [systemsProperty, setSystemsProperty] = useState<RequiringActionProperty | null>(null)
+  return <Suspense fallback={<Loading />}><Attention /></Suspense>
+}
+function Loading() {
+  return <div className="attention-loading" role="status" aria-label="Loading properties">{Array.from({length:3}, (_, i) => <div className="attention-card animate-pulse" key={i}><div className="attention-placeholder" />{[0,1].map(row => <div className="attention-placeholder" key={row} />)}</div>)}</div>
+}
+function Attention() {
   const request = useRequiringAction()
-  const data = request.data ?? []
-  const isLoading = request.isLoading
-  const error = request.error ? errorMessage(request.error) : null
-  const { mutate } = request
-  const [dismissingId, setDismissingId] = useState<string | null>(null)
-  const [currentPage, setCurrentPage] = useState(1)
-
-  const handleDismiss = useCallback(async (systemId: string) => {
-    setDismissingId(systemId)
-    try {
-      await propertyAPI.dismissSystem(systemId)
-      mutate((prev = []) =>
-        prev
-          .map((property) => ({
-            ...property,
-            flagged_systems: property.flagged_systems.filter(
-              (s) => s.system_id !== systemId
-            ),
-          }))
-          .filter((property) => property.flagged_systems.length > 0)
-      )
-    } catch (err) {
-      console.error("Dismiss error:", err)
-    } finally {
-      setDismissingId(null)
-    }
-  }, [mutate])
-
-  const items = flattenFlaggedItems(data)
-  const totalPages = Math.ceil(items.length / ITEMS_PER_PAGE)
-  const startIndex = (currentPage - 1) * ITEMS_PER_PAGE
-  const displayItems = items.slice(startIndex, startIndex + ITEMS_PER_PAGE)
-
-  const goToPage = (page: number) => {
-    if (page >= 1 && page <= totalPages) {
-      setCurrentPage(page)
-    }
+  const scheduled = useUpcomingTouchpoints(180)
+  const router = useRouter(), params = useSearchParams()
+  const type = ["hvac", "water_heater", "other"].includes(params.get("type") ?? "") ? params.get("type")! : "all"
+  const sort = ["systems", "client"].includes(params.get("sort") ?? "") ? params.get("sort")! : "urgent"
+  const shown = Math.max(PAGE_SIZE, Math.min(10000, Number(params.get("shown")) || PAGE_SIZE))
+  const [hidden, setHidden] = useState<Set<string>>(new Set())
+  const [pending, setPending] = useState<string[]>([])
+  const [failure, setFailure] = useState<string | null>(null)
+  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>())
+  function update(values: Record<string,string>) {
+    const next = new URLSearchParams(params.toString())
+    Object.entries(values).forEach(([key,value]) => next.set(key,value))
+    router.push(`/requiring-action?${next}`, {scroll:false})
   }
-
-  return (
-    <div className="w-full">
-      {/* Single clean title with count badge */}
-      <div className="flex items-center gap-3 mb-6">
-        <h2
-          className="text-xl md:text-2xl font-bold text-[#0C1D38] dark:text-white lg:sr-only"
-          style={{ fontFamily: "Manrope, sans-serif" }}
-        >
-          Properties Requiring Attention
-        </h2>
-        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-gray-100 dark:bg-white/10 text-gray-600 dark:text-gray-300">
-          {isLoading ? "…" : `${items.length} ${items.length === 1 ? "system" : "systems"}`}
-        </span>
-      </div>
-
-      {/* Loading — Desktop */}
-      {isLoading && (
-        <div className="hidden md:flex md:flex-col">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <div
-              key={i}
-              className={`grid grid-cols-[52px_1fr_120px_1fr_28px] items-center gap-4 py-[10px] ${
-                i < 5 ? "border-b border-gray-100 dark:border-white/10" : ""
-              }`}
-            >
-              <Skeleton className="w-[52px] h-[52px] flex-shrink-0 rounded-xl" />
-              <div className="min-w-0 space-y-1.5">
-                <Skeleton className="h-3.5 w-[160px] max-w-full" />
-                <Skeleton className="h-3 w-[100px] max-w-full" />
-              </div>
-              <div className="w-[120px] flex items-center justify-center">
-                <Skeleton className="h-6 w-[80px] rounded-full" />
-              </div>
-              <div className="min-w-0 space-y-1.5">
-                <Skeleton className="h-3.5 w-[140px] max-w-full" />
-                <Skeleton className="h-3 w-[90px] max-w-full" />
-              </div>
-              <Skeleton className="w-7 h-7 rounded-full flex-shrink-0" />
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Loading — Mobile */}
-      {isLoading && (
-        <div className="md:hidden space-y-3">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <div key={i} className="p-4 rounded-2xl border border-gray-100 dark:border-white/10 bg-white dark:bg-[#1a1a1a]">
-              <div className="flex items-start gap-3">
-                <Skeleton className="w-12 h-12 flex-shrink-0 rounded-lg" />
-                <div className="flex-1 space-y-1.5">
-                  <Skeleton className="h-3.5 w-2/3" />
-                  <Skeleton className="h-3 w-1/3" />
-                </div>
-              </div>
-              <div className="mt-3 flex items-center gap-2">
-                <Skeleton className="h-5 w-[80px] rounded-full" />
-              </div>
-              <div className="mt-2 space-y-1.5">
-                <Skeleton className="h-3.5 w-[140px]" />
-                <Skeleton className="h-3 w-[90px]" />
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Error */}
-      {error && !isLoading && (
-        <div className="flex items-center gap-3 py-4 px-4 bg-red-50 dark:bg-red-500/15 rounded-xl border border-red-100 dark:border-red-500/30">
-          <AlertTriangle className="w-5 h-5 text-red-500 flex-shrink-0" />
-          <p className="text-sm text-red-600 dark:text-red-400">{error}</p>
-        </div>
-      )}
-
-      {/* Empty */}
-      {!isLoading && !error && items.length === 0 && (
-        <div className="flex flex-col items-center justify-center py-8 text-center">
-          <div className="w-10 h-10 rounded-full bg-emerald-50 dark:bg-emerald-500/15 flex items-center justify-center mb-2">
-            <CheckCircle2 className="w-5 h-5 text-emerald-500" />
-          </div>
-          <p className="text-sm font-semibold text-[#0C1D38] dark:text-white">No properties require action</p>
-          <p className="text-xs text-gray-400 dark:text-gray-400 mt-0.5 max-w-[220px]">
-            All systems are within their expected lifespan.
-          </p>
-        </div>
-      )}
-
-      {/* Full-width list */}
-      {!isLoading && !error && items.length > 0 && (
-        <>
-          {/* Desktop grid */}
-          <div className="hidden md:flex md:flex-col">
-            {displayItems.map(({ property, system }, index) => {
-              const tagStyle = getTagStyle(system.alert_tier, system.percentage_used)
-              const tagLabel = getSystemLabel(system.system_type)
-              const isDismissing = dismissingId === system.system_id
-
-              return (
-                <div
-                  key={system.system_id}
-                  className={`group grid grid-cols-[52px_1fr_120px_1fr_28px] items-center gap-4 py-[10px] ${
-                    index < displayItems.length - 1 ? "border-b border-gray-100 dark:border-white/10" : ""
-                  } hover:bg-orange-50/60 dark:hover:bg-white/5 transition-colors`}
-                >
-                  <div className="relative w-[52px] h-[52px] flex-shrink-0 rounded-xl overflow-hidden bg-gray-200 dark:bg-white/10">
-                    <Image
-                      src="/property-default-v2.png"
-                      alt={property.property_name}
-                      fill
-                      sizes="56px"
-                      className="object-cover"
-                    />
-                  </div>
-                  <div className="min-w-0">
-                    <h3 className="text-sm font-bold text-[#0C1D38] dark:text-white truncate" style={{ fontFamily: "Manrope, sans-serif" }}>
-                      {property.address || property.property_name}
-                    </h3>
-                    <p className="text-xs text-gray-400 dark:text-gray-400 mt-0.5 truncate" style={{ fontFamily: "Manrope, sans-serif" }}>
-                      {property.location}
-                    </p>
-                    <button className="property-link" onClick={() => setSystemsProperty(property)}>View systems</button>
-                  </div>
-                  <div className="w-[120px] flex items-center justify-center">
-                    <span
-                      className={`inline-flex items-center gap-2 px-3 py-1 text-[11px] font-bold rounded-full border ${tagStyle.bg} ${tagStyle.text} ${tagStyle.border} whitespace-nowrap`}
-                      style={{ fontFamily: "Manrope, sans-serif" }}
-                    >
-                      <SystemIcon system={system} />{tagLabel}
-                    </span>
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-[#0C1D38] dark:text-white truncate" style={{ fontFamily: "Manrope, sans-serif" }}>
-                      {system.action_label}
-                    </p>
-                    <p className="text-xs text-gray-400 dark:text-gray-400 mt-0.5 truncate" style={{ fontFamily: "Manrope, sans-serif" }}>
-                      {system.timeframe}
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => handleDismiss(system.system_id)}
-                    disabled={isDismissing}
-                    className="w-7 h-7 flex items-center justify-center rounded-full hover:bg-gray-200 dark:hover:bg-white/10 text-gray-400 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors flex-shrink-0 disabled:opacity-50"
-                    title="Dismiss"
-                  >
-                    {isDismissing ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <X className="w-3.5 h-3.5" />
-                    )}
-                  </button>
-                </div>
-              )
-            })}
-          </div>
-
-          {/* Mobile cards */}
-          <div className="md:hidden space-y-3">
-            {displayItems.map(({ property, system }) => {
-              const tagStyle = getTagStyle(system.alert_tier, system.percentage_used)
-              const tagLabel = getSystemLabel(system.system_type)
-              const isDismissing = dismissingId === system.system_id
-
-              return (
-                <div
-                  key={system.system_id}
-                  className="p-4 rounded-2xl border border-gray-100 dark:border-white/10 bg-white dark:bg-[#1a1a1a]"
-                >
-                  {/* Top row: image + address + dismiss */}
-                  <div className="flex items-start gap-3">
-                    <div className="relative w-12 h-12 flex-shrink-0 rounded-lg overflow-hidden bg-gray-200 dark:bg-white/10">
-                      <Image
-                        src="/property-default-v2.png"
-                        alt={property.property_name}
-                        fill
-                        sizes="56px"
-                        className="object-cover"
-                      />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <h3 className="text-sm font-bold text-[#0C1D38] dark:text-white truncate" style={{ fontFamily: "Manrope, sans-serif" }}>
-                        {property.address || property.property_name}
-                      </h3>
-                      <p className="text-xs text-gray-400 dark:text-gray-400 mt-0.5 truncate" style={{ fontFamily: "Manrope, sans-serif" }}>
-                        {property.location}
-                      </p>
-                      <button className="property-link" onClick={() => setSystemsProperty(property)}>View systems</button>
-                    </div>
-                    <button
-                      onClick={() => handleDismiss(system.system_id)}
-                      disabled={isDismissing}
-                      className="w-7 h-7 flex items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-white/10 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors flex-shrink-0 disabled:opacity-50"
-                      title="Dismiss"
-                    >
-                      {isDismissing ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <X className="w-3.5 h-3.5" />
-                      )}
-                    </button>
-                  </div>
-
-                  {/* System tag */}
-                  <div className="mt-3 flex items-center gap-2 flex-wrap">
-                    <span
-                      className={`inline-flex items-center gap-2 px-3 py-1 text-[11px] font-bold rounded-full border ${tagStyle.bg} ${tagStyle.text} ${tagStyle.border} whitespace-nowrap`}
-                      style={{ fontFamily: "Manrope, sans-serif" }}
-                    >
-                      <SystemIcon system={system} />{tagLabel}
-                    </span>
-                  </div>
-
-                  {/* Action label + timeframe */}
-                  <p className="mt-2 text-sm font-semibold text-[#0C1D38] dark:text-white" style={{ fontFamily: "Manrope, sans-serif" }}>
-                    {system.action_label}
-                  </p>
-                  <p className="text-xs text-gray-400 dark:text-gray-400 mt-0.5" style={{ fontFamily: "Manrope, sans-serif" }}>
-                    {system.timeframe}
-                  </p>
-                </div>
-              )
-            })}
-          </div>
-
-          {/* Pagination */}
-          {totalPages > 1 && (
-            <div className="flex items-center justify-center gap-2 mt-6 pt-4 border-t border-gray-100 dark:border-white/10">
-              <button
-                onClick={() => goToPage(currentPage - 1)}
-                disabled={currentPage === 1}
-                className="px-3 py-1.5 text-sm font-medium rounded-lg border border-gray-200 dark:border-white/10 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-              >
-                Previous
-              </button>
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
-                <button
-                  key={page}
-                  onClick={() => goToPage(page)}
-                  className={`w-8 h-8 text-sm font-medium rounded-lg transition-colors ${
-                    page === currentPage
-                      ? "bg-orange-500 text-white"
-                      : "border border-gray-200 dark:border-white/10 hover:bg-gray-50 dark:hover:bg-white/5 text-gray-600 dark:text-gray-300"
-                  }`}
-                >
-                  {page}
-                </button>
-              ))}
-              <button
-                onClick={() => goToPage(currentPage + 1)}
-                disabled={currentPage === totalPages}
-                className="px-3 py-1.5 text-sm font-medium rounded-lg border border-gray-200 dark:border-white/10 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-              >
-                Next
-              </button>
-            </div>
-          )}
-        </>
-      )}
-    {systemsProperty && <SystemsModal property={{ id: systemsProperty.property_id, client: systemsProperty.client_name, address: [systemsProperty.address, systemsProperty.location].filter(Boolean).join(", ") }} onClose={() => setSystemsProperty(null)} onChanged={request.refresh} />}
-    </div>
-  )
+  function dismiss(id: string) {
+    if (timers.current.has(id)) return
+    setHidden(prev => new Set(prev).add(id))
+    setPending(prev => [...prev,id])
+    const timer = setTimeout(async () => {
+      timers.current.delete(id)
+      setPending(prev => prev.filter(value => value !== id))
+      try {
+        await propertyAPI.dismissSystem(id)
+        request.mutate((prev = []) => prev.map(property => ({...property, flagged_systems:property.flagged_systems.filter(system => system.system_id !== id)})).filter(property => property.flagged_systems.length))
+      } catch (error) {
+        setHidden(prev => { const next = new Set(prev); next.delete(id); return next })
+        setFailure(`Couldn't dismiss alert. ${errorMessage(error)}`)
+      }
+    }, 5000)
+    // The commit survives route navigation; leaving the page never silently cancels a dismissal.
+    timers.current.set(id,timer)
+  }
+  function undo(id: string) {
+    clearTimeout(timers.current.get(id)); timers.current.delete(id)
+    setPending(prev => prev.filter(value => value !== id))
+    setHidden(prev => {const next = new Set(prev); next.delete(id); return next})
+  }
+  const all = (request.data ?? []).map(property => ({...property, flagged_systems:property.flagged_systems.filter(system => !hidden.has(system.system_id))})).filter(property => property.flagged_systems.length)
+  const types = new Set<string>(all.flatMap(property => property.flagged_systems.map(system => category(system.system_type))))
+  const count = all.reduce((n,p) => n+p.flagged_systems.length,0)
+  const groups = all.map(property => ({...property,flagged_systems:sortedSystems(property.flagged_systems.filter(system => type === "all" || category(system.system_type) === type))})).filter(property => property.flagged_systems.length)
+  const urgent = (p: typeof groups[number]) => p.flagged_systems.filter(s => getSystemTone(s) === "red").length
+  const oldest = (p: typeof groups[number]) => Math.max(...p.flagged_systems.map(s => s.current_age ?? -1))
+  groups.sort((a,b) => (sort === "client" ? (a.client_name ?? "").localeCompare(b.client_name ?? "") : sort === "systems" ? b.flagged_systems.length-a.flagged_systems.length : urgent(b)-urgent(a)) || oldest(b)-oldest(a) || a.property_id.localeCompare(b.property_id))
+  const more = Math.min(PAGE_SIZE,Math.max(0,groups.length-shown))
+  return <div className="attention-page">
+    <div className="attention-toolbar"><div className="attention-filters" aria-label="Filter systems">{["all", ...["hvac","water_heater","other"].filter(value => types.has(value) || value === type)].map(value => <button key={value} aria-pressed={type === value} onClick={() => update({type:value,shown:String(PAGE_SIZE)})}>{value === "all" ? <><span className="attention-desktop">All systems</span><span className="attention-mobile">All</span> · {count}</> : labels[value]}</button>)}</div><div className="attention-sort"><span>Grouped by property</span><label>Sort: <select aria-label="Sort properties" value={sort} onChange={event => update({sort:event.target.value})}><option value="urgent">Most urgent</option><option value="systems">Most systems</option><option value="client">Client A–Z</option></select></label></div></div>
+    <div className="attention-info"><Info size={20} aria-hidden /><p className="attention-desktop">These systems are past their typical lifespan. One message per property covers every system listed under it.</p><p className="attention-mobile">Grouped by property — one message covers every system listed.</p></div>
+    {failure && <div role="alert" className="attention-error">{failure}<button onClick={() => setFailure(null)}>Close</button></div>}
+    {request.isLoading ? <Loading /> : request.error ? <div role="alert" className="attention-card attention-empty"><p>{errorMessage(request.error)}</p><button className="attention-button" onClick={() => void request.refresh().catch(() => {})}>Retry</button></div> : !groups.length ? <div className="attention-card attention-empty"><h2>{count ? "No systems match this filter." : "Nothing needs attention right now."}</h2><p>{count ? "Choose another system type to see more properties." : "We'll flag systems here as they reach the end of their typical life."}</p><Link className="attention-button" href="/dashboard">Back to dashboard</Link></div> : <div className="attention-list">{groups.slice(0,shown).map(property => {
+      const message = scheduled.data?.touchpoints.filter(item => item.property_id === property.property_id).sort((a,b) => a.scheduled_for.localeCompare(b.scheduled_for))[0]
+      const date = message && !Number.isNaN(Date.parse(message.scheduled_for)) ? new Date(message.scheduled_for).toLocaleDateString("en-US",{month:"short",day:"numeric",timeZone:"UTC"}) : null
+      const messageHref = message ? `/messages?month=${message.scheduled_for.slice(0,7)}&id=${encodeURIComponent(message.message_id)}&client=${encodeURIComponent(property.property_id)}` : `/messages?view=client&client=${encodeURIComponent(property.property_id)}&property=${encodeURIComponent(property.property_id)}`
+      const actions = <><Link className="attention-button" href={`/properties?id=${encodeURIComponent(property.property_id)}`}>View property</Link><Link className={`attention-button ${message ? "" : "attention-primary"}`} href={messageHref}>{message ? <><span className="attention-desktop">Open scheduled message</span><span className="attention-mobile">Scheduled{date ? ` ${date}` : " message"}</span></> : "Message client"}</Link></>
+      return <section className="attention-card" key={property.property_id} aria-labelledby={`property-${property.property_id}`}>
+        <div className="attention-head"><div className="attention-avatar" aria-hidden>{property.client_name?.split(/\s+/).filter(Boolean).map(word => word[0]).slice(0,2).join("")}</div><div className="attention-address"><h2 id={`property-${property.property_id}`}>{property.address || property.property_name}</h2><p>{[property.client_name,property.location].filter(Boolean).join(" · ")}</p><div className="attention-badges"><span>{property.flagged_systems.length} {property.flagged_systems.length === 1 ? "system" : "systems"}</span>{message && <span className="attention-scheduled">Message scheduled{date ? ` ${date}` : ""}</span>}</div></div><div className="attention-actions attention-desktop">{actions}</div></div>
+        <div>{property.flagged_systems.map(system => {const tone = getSystemTone(system), name = systemName(system); return <div className="attention-row" key={system.system_id}><span className="attention-type"><SystemIcon system={system} />{formatSystemType(system.system_type)}</span><h3>{name}</h3><p className={`attention-status attention-${tone}`}>{tone === "red" ? `${systemLabels.red} · replace now` : tone === "amber" ? "Nearing end of life" : systemLabels[tone]}</p><button className="attention-dismiss" aria-label={`Dismiss ${name} alert`} onClick={() => dismiss(system.system_id)}><X size={16} aria-hidden /></button></div>})}</div><div className="attention-footer attention-mobile">{actions}</div>
+      </section>
+    })}</div>}
+    {more > 0 && <button className="attention-button attention-more" onClick={() => update({shown:String(shown+PAGE_SIZE)})}>Show {more} more<span className="attention-mobile"> properties</span></button>}
+    <div className="attention-toasts" aria-live="polite" aria-relevant="additions removals">{pending.map(id => <div className="attention-toast" key={id}><span>Alert dismissed</span><button onClick={() => undo(id)}>Undo</button></div>)}</div>
+  </div>
 }

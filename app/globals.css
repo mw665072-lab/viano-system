@@ -158,6 +158,7 @@
   --control-hover: #F4F5F7;
   --primary-strong: #C65F05;
   --primary-tint: #FFFAF5;
+  --appreciation-tip-ink: #5C2E00;
   --success: #10B981;
   --success-ink: #0F7A47;
   --danger-ink: #B42318;
@@ -178,6 +179,7 @@
 }
 
 .dark {
+  --appreciation-tip-ink: #F6C58F;
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.205 0 0);

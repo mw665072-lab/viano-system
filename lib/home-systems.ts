@@ -44,8 +44,8 @@ export function systemMetadata(s: SystemSummary) {
     s.lifespan_max && s.lifespan_max > 0 ? `typical life ${s.lifespan_min == null || s.lifespan_min === s.lifespan_max ? s.lifespan_max : `${s.lifespan_min}\u2013${s.lifespan_max}`} yrs` : null].filter(Boolean).join(" \u00b7 ");
 }
 
-export function sortedSystems(systems: SystemResponse[]) {
+export function sortedSystems<T extends SystemSummary>(systems: T[]): T[] {
   const rank = { red: 0, amber: 1, green: 2, gray: 3 };
-  const unknownAge = (system: SystemResponse) => system.age_unknown || system.current_age == null;
+  const unknownAge = (system: SystemSummary) => system.age_unknown || system.current_age == null;
   return [...systems].sort((a,b) => Number(unknownAge(a)) - Number(unknownAge(b)) || rank[getSystemTone(a)] - rank[getSystemTone(b)] || (b.current_age ?? -1) - (a.current_age ?? -1));
 }

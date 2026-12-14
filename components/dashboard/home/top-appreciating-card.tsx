@@ -11,6 +11,7 @@ import {
 } from "@/components/billing/capabilities"
 import type { PropertyOpportunityItem } from "@/lib/api"
 import { useOpportunities } from "@/lib/dashboard-data"
+import { appreciationRows, formatGain } from "@/lib/appreciation-view"
 import { boughtLabel } from "@/lib/dashboard-view"
 import { CardError, Chip, DashCard, IconSquare, LoadingLabel, Skeleton, ViewAllLink } from "./ui"
 
@@ -34,7 +35,7 @@ function useTopAppreciating() {
     isLoading: !locked && (access === "unknown" || opportunities.isLoading),
     failed: !locked && (access === "unavailable" || Boolean(opportunities.error)),
     retry: access === "unavailable" ? recheckAccess : () => { void opportunities.refresh() },
-    properties: (opportunities.data?.properties ?? []).slice(0, SHOWN),
+    properties: appreciationRows(opportunities.data?.properties ?? []).filter(property => property.appreciation_amount > 0).slice(0, SHOWN),
   }
 }
 
@@ -43,8 +44,7 @@ function subtitle(property: PropertyOpportunityItem): string {
 }
 
 function gainText(property: PropertyOpportunityItem): string {
-  const formatted = property.formatted_gain?.trim() ?? ""
-  return /^[+−-]/.test(formatted) ? formatted : `+${formatted}`
+  return formatGain(property.appreciation_amount)
 }
 
 function Empty() {
