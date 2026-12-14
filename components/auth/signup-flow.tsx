@@ -12,7 +12,7 @@ import { EMPTY_DETAILS, useSignupState } from './signup-state'
 import CountryPicker from './country-picker'
 import s from './agent-auth.module.css'
 
-const FIRST_HOME = '/manage-properties/add-properties'
+const FIRST_HOME = '/manage-properties/add-properties?welcome=1'
 const passwordRules = [
   { label: 'At least 8 characters', test: (value: string) => value.length >= 8 },
   { label: 'A number', test: (value: string) => /[0-9]/.test(value) },

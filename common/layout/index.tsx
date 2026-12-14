@@ -3,6 +3,8 @@ import { CapabilitiesProvider } from "@/components/billing/capabilities";
 import { getCurrentUserId } from "@/lib/api";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { type ReactNode, Suspense, useState, useEffect } from "react";
+import Link from 'next/link';
+import { useAddPropertyUsage } from '@/components/manage-properties/onboarding/shell';
 import Navbar from "../navbar";
 import Sidebar from "../sidebar";
 import { PageHeader } from "../header";
@@ -26,7 +28,14 @@ interface ShellHeaderProps {
 /** The page header from the route config; the query only matters for add-properties (?draft= is the review step). */
 function ShellHeader({ pathname, onToggleSidebar }: ShellHeaderProps) {
     const searchParams = useSearchParams();
+    if (pathname === "/manage-properties/add-properties") return <AddPropertyHeader onToggleSidebar={onToggleSidebar} />;
     return <PageHeader meta={pageMetaFor(pathname, searchParams)} isProfilePage={pathname === "/profile"} onToggleSidebar={onToggleSidebar} />;
+}
+
+function AddPropertyHeader({ onToggleSidebar }: { onToggleSidebar: () => void }) {
+    const { firstHome } = useAddPropertyUsage();
+    const meta = pageMetaFor('/manage-properties/add-properties');
+    return <PageHeader meta={firstHome ? { ...meta, title: 'Add your first home', breadcrumb: [] } : meta} onToggleSidebar={onToggleSidebar} />;
 }
 
 const Layout = ({ children }: LayoutProps) => {
@@ -63,7 +72,7 @@ const Layout = ({ children }: LayoutProps) => {
 
     return (
         <CapabilitiesProvider key={getCurrentUserId() ?? "anonymous"}>
-        <div className="flex flex-col h-screen supports-[height:100dvh]:h-dvh">
+        <div className={`flex flex-col h-screen supports-[height:100dvh]:h-dvh ${pathname === "/manage-properties/add-properties" ? "add-property-task" : ""}`}>
             <div className="flex flex-1 overflow-hidden">
                 {/* Sidebar - hidden on mobile */}
                 <div className="hidden lg:block">
@@ -85,8 +94,8 @@ const Layout = ({ children }: LayoutProps) => {
 
                 <div className="flex-1 flex flex-col overflow-hidden">
                     {/* Phones: the brand bar. 768px and up: the page header. */}
-                    <MobileTopBar meta={pageMetaFor(pathname)} />
-                    <div className="hidden md:contents">
+                    {pathname === "/manage-properties/add-properties" ? <div className="md:hidden grid grid-cols-[1fr_auto_1fr] items-center px-4 py-4 border-b border-surface-border bg-surface text-ink"><Link href="/manage-properties" className="text-sm text-ink-muted">&lsaquo; Properties</Link><span className="text-[17px] font-extrabold">Add property</span></div> : <MobileTopBar meta={pageMetaFor(pathname)} />}
+                    <div className="desktop-task-header hidden md:contents">
                         {pathname === "/" ? (
                             <Navbar onToggleSidebar={toggleSidebar} />
                         ) : (
@@ -97,13 +106,13 @@ const Layout = ({ children }: LayoutProps) => {
                     </div>
                     {/* The only scrolling area; on phones it sits between the top bar and the tab bar. */}
                     <main className={`mobile-scroll relative flex-1 overflow-y-auto w-full ${pathname === "/manage-properties/add-properties"
-                        ? "bg-white dark:bg-[#1a1a1a]"
+                        ? "bg-page"
                         : (SELF_PADDED.includes(pathname) || pathname === "/manage-properties" || pathname.startsWith("/properties") || (pathname.startsWith("/manage-properties/") && !pathname.includes("add-properties")))
                             ? "bg-page"
                             : "bg-[#F8F9FB] dark:bg-[#0f0f0f] px-4 md:px-6 lg:px-8 py-4"}`}>
                         {children}
                     </main>
-                    <MobileTabBar pathname={pathname} />
+                    {pathname !== "/manage-properties/add-properties" && <MobileTabBar pathname={pathname} />}
                 </div>
             </div>
         </div>

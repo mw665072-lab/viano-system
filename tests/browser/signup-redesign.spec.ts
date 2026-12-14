@@ -66,7 +66,7 @@ for (const width of [1440, 390]) test(`signup screenshots and wrong-code recover
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
   state.error = ''
   await page.getByLabel('Text message code digit 1').fill('654321')
-  await expect(page).toHaveURL(/\/manage-properties\/add-properties$/)
+  await expect(page).toHaveURL(/\/manage-properties\/add-properties\?welcome=1(?:&.*)?$/)
   expect(state.signups).toHaveLength(2)
   const storage = await page.evaluate(() => ({ local: localStorage.getItem('authToken'), session: sessionStorage.getItem('authToken') }))
   expect(storage).toEqual({ local: null, session: 'test-access' })
@@ -182,7 +182,7 @@ test('keyboard, paste, countdown, responsive and dark layouts', async ({ page },
     const clipboard = new DataTransfer(); clipboard.setData('text', '654321')
     element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: clipboard, bubbles: true }))
   })
-  await expect(page).toHaveURL(/\/manage-properties\/add-properties$/)
+  await expect(page).toHaveURL(/\/manage-properties\/add-properties\?welcome=1(?:&.*)?$/)
 })
 
 test('account creation survives a failed automatic login', async ({ page }) => {
