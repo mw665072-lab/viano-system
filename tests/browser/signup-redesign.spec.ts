@@ -144,6 +144,19 @@ for (const [code, field, message] of [
   }
 })
 
+test('signup hides the brand panel instead of stacking it on narrow screens', async ({ page }) => {
+  await setup(page)
+  await page.goto('/sign-up')
+  for (const width of [390, 768, 820, 1024, 1099, 1100, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    if (width < 1100) await expect(page.locator('main > aside')).toBeHidden()
+    else await expect(page.locator('main > aside')).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Viano home' }).filter({ visible: true })).toHaveCount(1)
+    await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
+})
+
 test('keyboard, paste, countdown, responsive and dark layouts', async ({ page }, info) => {
   await setup(page)
   await page.goto('/sign-up')

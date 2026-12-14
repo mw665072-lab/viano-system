@@ -163,9 +163,9 @@
 }
 @media (min-width: 768px) and (max-width: 1099px) {
   .signupShell { grid-template-columns: minmax(0, 1fr); }
-  .signupShell .brand { padding: 32px; gap: 24px; }
-  .signupShell .pitch { padding-top: 0; max-width: 720px; }
-  .signupShell .features { max-width: 720px; }
+  .signupShell .brand { display: none; }
+  .signupShell .formPanel { gap: 22px; }
+  .signupShell .mobileLogo { display: block; width: 100%; max-width: 460px; }
   .signupShell .card { padding: 36px; }
 }
 @media (max-width: 767px) {
