@@ -1,15 +1,16 @@
 "use client";
-import { Home, Building2, User, LogOut, Shield, Lock, LayoutDashboard, MessageSquare, Sparkles } from "lucide-react";
+import { Building2, User, LogOut, Shield, Lock, LayoutDashboard, MessageSquare, Sparkles } from "lucide-react";
 import { useRouter, usePathname } from 'next/navigation';
 import { clearAuth, getStoredUserInfo } from '@/lib/api';
 import { useCapabilities } from '@/components/billing/capabilities';
 import { usePlanUpgrade } from '@/components/billing/use-plan-upgrade';
-import { getBrokerContext } from '@/lib/brokerages';
+import { useBrokerMembership } from '@/lib/use-broker-membership';
+import { BrokerageMemberCard } from '@/components/billing/brokerage-member';
 import { formatUserRole, useCurrentUser } from '@/lib/current-user';
 import { ThemeToggle } from '@/common/theme/theme-toggle';
 import { useSmsConsent } from '@/common/sms-consent/sms-consent-provider';
 import Image from 'next/image';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useRef } from 'react';
 
 interface SidebarProps {
   onClose?: () => void;
@@ -25,7 +26,7 @@ export default function Sidebar({ onClose, inactive = false }: SidebarProps) {
   // The same `role` field the profile page shows, through the same formatter.
   const userRole = formatUserRole(currentUser?.role);
   const [menuOpen, setMenuOpen] = useState(false);
-  const { fundingSource, brokerageName } = useCapabilities();
+  const { fundingSource } = useCapabilities();
   const [lockedHint, setLockedHint] = useState<string | null>(null);
   // Upgrade Plan: routes like everywhere else and hides on the top plan.
   const { upgrade: handleUpgrade, brokerAdmin, label: upgradeLabel, isTopPlan, modal: upgradeModal } = usePlanUpgrade();
@@ -40,21 +41,11 @@ export default function Sidebar({ onClose, inactive = false }: SidebarProps) {
     toggleConsent: handleToggleSms,
   } = useSmsConsent();
 
-  // Brokerage membership: fetched once per session (`membership: null` means none), shared by every
-  // render of the sidebar. Re-read on navigation only hits the cache unless it was cleared (joining
-  // or creating a brokerage clears it).
-  const [brokerMember, setBrokerMember] = useState(false);
-  useEffect(() => {
-    let active = true;
-    getBrokerContext().then(
-      membership => { if (active) setBrokerMember(Boolean(membership)); },
-      () => { if (active) setBrokerMember(false); },
-    );
-    return () => { active = false; };
-  }, [pathname]);
+  const membership = useBrokerMembership();
+  const memberCompany = membership?.role === 'agent' ? membership.name : '';
 
   const menuItems = [
-    ...(brokerMember ? [{ id: 'broker', label: 'Brokerage', icon: Building2, href: '/broker' }] : []),
+    ...(membership?.can_manage ? [{ id: 'broker', label: 'Brokerage', icon: Building2, href: '/broker' }] : []),
     { id: "dashboard", label: "Dashboard", icon: LayoutDashboard, href: "/dashboard" },
     { id: "messages", label: "Messages", icon: MessageSquare, href: "/messages" },
     { id: "properties", label: "Manage Properties", icon: Building2, href: "/manage-properties" },
@@ -182,7 +173,7 @@ export default function Sidebar({ onClose, inactive = false }: SidebarProps) {
         </nav>
 
         {/* Upgrade Plan, right under the links: opens the plans. Nothing to offer on the top plan. */}
-        {(!isTopPlan || pathname === "/billing") && (
+        {memberCompany ? <BrokerageMemberCard company={memberCompany} className="mt-[22px] border-white/15 bg-white/5 text-white" /> : (!isTopPlan || pathname === "/billing") && (
           <button
             type="button"
             onClick={handleUpgrade}
@@ -194,7 +185,6 @@ export default function Sidebar({ onClose, inactive = false }: SidebarProps) {
             {upgradeLabel}
           </button>
         )}
-        {fundingSource === 'brokerage' && <p className="mt-4 px-2 text-xs text-gray-400">Paid access provided by {brokerageName}. Ask your administrator to adjust your allocation.</p>}
       </div>
 
       {/* Bottom Section - Profile card (hover or click to reveal menu) */}

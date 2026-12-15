@@ -20,7 +20,7 @@ export const DASHBOARD_KEYS = {
   billing: "billing:status",
 } as const
 
-export const useUploadQuotaData = () => useSharedRequest(DASHBOARD_KEYS.quota, propertyAPI.getBulkUploadQuota)
+export const useUploadQuotaData = (enabled = true) => useSharedRequest(enabled ? DASHBOARD_KEYS.quota : null, propertyAPI.getBulkUploadQuota)
 
 export const useUpcomingTouchpoints = (days: number) =>
   useSharedRequest(DASHBOARD_KEYS.touchpoints(days), () => propertyAPI.getUpcomingTouchpoints(days))
@@ -49,7 +49,10 @@ export const useBillingStatus = () => useSharedRequest(DASHBOARD_KEYS.billing, b
  * still asks the server. Refreshes after a change call the API directly.
  */
 const JOIN_IN_FLIGHT = 0
-export const fetchUserProperties = () => fetchShared("property:my-properties", propertyAPI.getUserProperties, JOIN_IN_FLIGHT)
+export const fetchUserProperties = (includeBrokerageLocked = false) => fetchShared(
+  includeBrokerageLocked ? "property:my-properties:brokerage" : "property:my-properties",
+  () => propertyAPI.getUserProperties(includeBrokerageLocked), JOIN_IN_FLIGHT,
+)
 export const fetchUserProcesses = () => fetchShared("process:my-processes", processAPI.getUserProcesses, JOIN_IN_FLIGHT)
 export const fetchBillingStatus = () => fetchShared(DASHBOARD_KEYS.billing, billingAPI.getStatus, JOIN_IN_FLIGHT)
 

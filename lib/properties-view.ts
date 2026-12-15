@@ -12,6 +12,7 @@ export interface ClientProperty {
   detailedStatus: string;
   isDraft?: boolean;
   isTransferred?: boolean;
+  brokerageStatus?: 'stored' | 'broker_hold';
 }
 export const setupStatuses = new Set(["pending", "draft", "started", "downloading", "generating_messages", "storing_messages", "in_progress", "processing", "paused", "insufficient_credits"]);
 export const shortDate = (date: string) => formatDay(date.slice(0, 10), { month: "short", day: "numeric" });
@@ -20,6 +21,10 @@ export const overdueCount = (systems: FlaggedSystem[]) => systems.filter(s => s.
 export function clientStatus(p: ClientProperty, overdue: number | null, next: string | undefined, gain: number | undefined, today: string): Chip & {
   fallback?: boolean;
 } {
+  if (p.brokerageStatus === "stored")
+    return { tone: "gray", label: "Stored" };
+  if (p.brokerageStatus === "broker_hold")
+    return { tone: "amber", label: "Pending change" };
   if (overdue === null)
     return { tone: "red", label: "Needs attention" };
   if (overdue > 0)

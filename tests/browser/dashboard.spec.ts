@@ -216,3 +216,23 @@ test('profile on phones reaches Shield, Contractors and Upgrade Plan', async ({ 
   await expect(more.getByRole('button', { name: /Upgrade Plan/ })).toBeVisible()
   await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Profile' })).toHaveAttribute('aria-current', 'page')
 })
+
+test('dashboard hydrates before applying the stored name and local date', async ({ page, baseURL }) => {
+  const hydrationErrors: string[] = []
+  const recordHydrationError = (message: string) => {
+    if (/hydration|server rendered/i.test(message)) hydrationErrors.push(message)
+  }
+  page.on('pageerror', error => recordHydrationError(error.message))
+  page.on('console', message => {
+    if (message.type() === 'error') recordHydrationError(message.text())
+  })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await signIn(page, 'light', new URL(baseURL!).origin, {
+    '/api/auth/user/me': () => ({ status: 503 }),
+  })
+  await page.goto('/dashboard')
+  const greeting = page.getByRole('main').getByText('Welcome back, David', { exact: true })
+  await expect(greeting).toBeVisible()
+  await expect(page.getByRole('main').getByText('Friday, December 11', { exact: true })).toBeVisible()
+  expect(hydrationErrors).toEqual([])
+})

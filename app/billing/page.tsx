@@ -3,10 +3,12 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react"
 import { Check, X } from "lucide-react"
 import { billingAPI, propertyAPI, getFriendlyErrorMessage, type PlanInfo, type PlanChangePreviewResponse } from "@/lib/api"
-import { useBillingStatus, DASHBOARD_KEYS } from "@/lib/dashboard-data"
+import { useUploadQuotaData, useBillingStatus, DASHBOARD_KEYS } from "@/lib/dashboard-data"
 import { fetchShared, useSharedRequest } from "@/lib/shared-request"
 import { usedProperties } from "@/lib/property-quota"
 import { CUSTOM_CONTACT_HREF, PLAN_PRESENTATION, planMoney, planStatus, recommendedPlan, billingDate } from "@/lib/billing-view"
+import { BrokerageHelp, BrokeragePersonalPlan } from '@/components/billing/brokerage-member'
+import { useBrokerMembership } from '@/lib/use-broker-membership'
 import { BillingBanner } from "@/components/billing/billing-banner"
 import "@/components/billing/billing.css"
 
@@ -16,6 +18,7 @@ function Skeleton({ current = false }: { current?: boolean }) {
 
 export default function BillingPage() {
   const billing = useBillingStatus()
+  const membership = useBrokerMembership()
   const catalog = useSharedRequest("billing:plans", billingAPI.getPlans)
   const b = billing.data
   const plans = [...(catalog.data?.plans ?? [])].sort((a, z) => a.monthly_price - z.monthly_price)
@@ -30,8 +33,9 @@ export default function BillingPage() {
   const dialog = useRef<HTMLDialogElement>(null)
   const requestId = useRef(0)
   const funded = b?.funding_source === "brokerage"
-  const used = b ? usedProperties(b) : 0
-  const limit = b?.property_limit ?? 0
+  const companyQuota = useUploadQuotaData(funded).data?.brokerage_allocation
+  const used = companyQuota?.used ?? (b ? usedProperties(b) : 0)
+  const limit = companyQuota?.limit ?? b?.property_limit ?? 0
   const price = b?.monthly_cost ?? plans.find(p => p.slug === b?.plan)?.monthly_price
   const recommended = recommendedPlan(plans, price ?? 0)
   const next = plans.find(p => p.monthly_price > (price ?? 0) && p.property_limit > limit)
@@ -93,7 +97,7 @@ export default function BillingPage() {
     } finally { setBusy(false) }
   }
   const portalButton = <button className="billing-button" disabled={portalBusy} onClick={() => void openPortal()}>{portalBusy ? "Opening billing…" : "Manage billing"}</button>
-  const allocation = <div className="billing-usage"><p>Properties used <strong>{used}</strong> of <strong>{limit}</strong></p><div className={`billing-track ${percent >= 100 ? "billing-full" : percent >= 90 ? "billing-near" : ""}`} role="progressbar" aria-label="Properties used" aria-valuenow={used} aria-valuemin={0} aria-valuemax={Math.max(limit, used)}><span style={{ width: `${percent}%` }} /></div><p className="billing-muted">{Math.max(0, limit - used)} slots left.{!funded && next ? ` ${next.name} raises your limit to ${next.property_limit}.` : ""}</p></div>
+  const allocation = <div className="billing-usage"><p>{funded ? <><strong>{used}</strong> of <strong>{limit}</strong> properties</> : <>Properties used <strong>{used}</strong> of <strong>{limit}</strong></>}</p><div className={`billing-track ${percent >= 100 ? "billing-full" : percent >= 90 ? "billing-near" : ""}`} role="progressbar" aria-label="Properties used" aria-valuenow={used} aria-valuemin={0} aria-valuemax={Math.max(1, limit, used)}><span style={{ width: `${percent}%` }} /></div><p className="billing-muted">{Math.max(0, limit - used)} slots left.{!funded && next ? ` ${next.name} raises your limit to ${next.property_limit}.` : ""}</p></div>
 
   return <div className="billing-page">
     <BillingBanner billing={b} busy={portalBusy} onPayment={() => void openPortal()} onSubscribe={() => document.getElementById("choose-plan")?.scrollIntoView({ behavior: "smooth" })} />
@@ -103,7 +107,7 @@ export default function BillingPage() {
       <div className="billing-current-info"><div className="billing-current-label"><p className="billing-eyebrow">Current plan</p>{!funded && badge && <span className={`billing-chip billing-${badge.tone}`}>{badge.text}</span>}</div><h2 id="current-plan-title">{funded ? "Brokerage plan · $0" : b.plan === "free" ? `Free · ${limit} properties` : <>{b.plan_name}{price != null && <> · {planMoney(price)}<span>/month</span></>}</>}</h2>{funded && b.brokerage_name && <p className="billing-muted">Funded by {b.brokerage_name}</p>}</div>
       {allocation}
       {!funded && <div className="billing-current-action">{portalButton}</div>}
-      {funded && <div className="billing-broker-note"><p>Need more? Ask your broker.</p>{b.has_subscription && <div className="billing-review"><strong>Review your personal plan</strong><p>Your {b.subscription?.plan_name || "personal plan"} is still separate from your brokerage funding. It isn&apos;t canceled automatically.</p>{portalButton}</div>}</div>}
+      {funded && <div className="billing-broker-note"><BrokerageHelp broker={membership?.broker_name} /><BrokeragePersonalPlan billing={b} openBilling={() => void openPortal()} busy={portalBusy} /></div>}
     </section>}
     {!funded && <section aria-labelledby="choose-plan" className="billing-plans"><div className="billing-section-heading"><h2 id="choose-plan">Choose your plan</h2><p>Pick the plan that fits your portfolio. Change anytime.</p></div>
       {catalog.isLoading && !catalog.data ? <div className="billing-grid" role="status" aria-label="Loading plans">{[0, 1, 2].map(i => <Skeleton key={i} />)}</div> : catalog.error ? <div className="billing-card billing-error" role="alert"><p>We couldn&apos;t load the plans.</p><button className="billing-button" onClick={() => void catalog.refresh().catch(() => {})}>Retry plans</button></div> : !plans.length ? <div className="billing-card"><p>No plans are available right now.</p><button className="billing-button" onClick={() => void catalog.refresh().catch(() => {})}>Retry plans</button></div> : <>

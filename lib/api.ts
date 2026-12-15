@@ -297,7 +297,7 @@ export const authAPI = {
         apiRequest<{ success: boolean; message: string }>('/api/auth/resend-reset-code', { method: 'POST', body: JSON.stringify({ recovery_id }) }),
     resetPassword: (reset_token: string, new_password: string, confirm_password: string) =>
         apiRequest<{ success: boolean; message: string }>('/api/auth/reset-password', { method: 'POST', body: JSON.stringify({ reset_token, new_password, confirm_password }) }),
-    brokerageSignup: (data: SignUpRequest & { company_name: string; email_otp: string }) =>
+    brokerageSignup: (data: SignUpRequest & { company_name: string }) =>
         apiRequest<SignUpResponse>('/api/auth/brokerage/signup', { method: 'POST', body: JSON.stringify(data) }),
     brokerageLogin: (data: { email: string; password: string }) =>
         apiRequest<LoginResponse>('/api/auth/brokerage/login', { method: 'POST', body: JSON.stringify(data) }),
@@ -437,14 +437,14 @@ export const propertyAPI = {
     /**
      * Get all properties for the current user (JWT-based)
      */
-    getUserProperties: () =>
-        apiRequest<PropertyResponse[]>('/api/property/my-properties'),
+    getUserProperties: (includeBrokerageLocked = false) =>
+        apiRequest<PropertyResponse[]>(`/api/property/my-properties${includeBrokerageLocked ? '?include_brokerage_locked=true' : ''}`),
 
     /**
      * Get a specific property for the current user by ID (JWT-based)
      */
-    getProperty: (propertyId: string) =>
-        apiRequest<PropertyResponse>(`/api/property/my-properties/${propertyId}`),
+    getProperty: (propertyId: string, includeBrokerageLocked = false) =>
+        apiRequest<PropertyResponse>(`/api/property/my-properties/${propertyId}${includeBrokerageLocked ? '?include_brokerage_locked=true' : ''}`),
 
     /**
      * Delete a property for the current user (JWT-based)
@@ -888,8 +888,8 @@ export const systemsAPI = {
     /**
      * Get all systems for a property with ages and alert tiers
      */
-    getSystems: (propertyId: string, signal?: AbortSignal) =>
-        apiRequest<SystemResponse[]>(`/api/property/my-properties/${propertyId}/systems`, { signal }),
+    getSystems: (propertyId: string, signal?: AbortSignal, includeBrokerageLocked = false) =>
+        apiRequest<SystemResponse[]>(`/api/property/my-properties/${propertyId}/systems${includeBrokerageLocked ? '?include_brokerage_locked=true' : ''}`, { signal }),
 
     /**
      * Reset a system's age after replacement
@@ -1081,8 +1081,8 @@ export const documentAPI = {
     /**
      * Get all documents for a property (JWT-based)
      */
-    getPropertyDocuments: (propertyId: string) =>
-        apiRequest<DocumentResponse[]>(`/api/documents/property/${propertyId}`),
+    getPropertyDocuments: (propertyId: string, includeBrokerageLocked = false) =>
+        apiRequest<DocumentResponse[]>(`/api/documents/property/${propertyId}${includeBrokerageLocked ? '?include_brokerage_locked=true' : ''}`),
 
     /**
      * Delete a document from S3 and RDS (JWT-based)
@@ -1357,7 +1357,7 @@ export interface PropertyResponse {
     is_draft?: boolean;
     created_at?: string;
     /** Lifecycle of the registration. "transferred" means another agent took it over. */
-    status?: 'active' | 'transferred';
+    status?: 'active' | 'transferred' | 'stored' | 'broker_hold';
     /** ISO datetime of the handoff, or null while active. */
     transferred_at?: string | null;
     /** Last recorded sale price (captured at extraction, editable at review). Drives appreciation. */
@@ -2281,6 +2281,7 @@ export interface CMAResponse {
 
 // Bulk Upload Types
 export interface BulkUploadQuotaResponse {
+    brokerage_allocation?: { used: number; limit: number };
     billing_lock?: BillingLock | null;
     /** Properties the user can still confirm (plan limit minus active). Always 0 when past_due. */
     remaining: number;
@@ -2505,7 +2506,11 @@ export function loginUrlFor(path: string): string {
 
 /** The current page as a `/login?next=…` URL (browser only). */
 function loginUrlForCurrentPage(): string {
-    return loginUrlFor(window.location.pathname + window.location.search);
+    const { pathname, search } = window.location;
+    const path = pathname + search;
+    const protectedBrokerPage = (pathname === '/broker' || pathname.startsWith('/broker/')) &&
+        !['/broker/login', '/broker/register', '/broker/invitation'].includes(pathname) && !pathname.startsWith('/broker/signup');
+    return protectedBrokerPage ? `/broker/login?next=${encodeURIComponent(path)}` : loginUrlFor(path);
 }
 
 /**

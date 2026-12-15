@@ -1,8 +1,9 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { MessageSquare, MoreHorizontal, Pencil, Info, Wrench, Plus, RefreshCw } from "lucide-react";
+import { MessageSquare, MoreHorizontal, Pencil, Info, Wrench, Plus, RefreshCw, LockKeyhole } from "lucide-react";
 import { documentAPI, systemsAPI, propertyAPI, processAPI, outreachAPI, verificationAPI, type CMAResponse, type SystemResponse } from "@/lib/api";
+import { StatusBadge } from "@/components/broker/broker-ui";
 import { useKeyedRequest } from "@/lib/use-keyed-request";
 import { useOutreachContacted, useUpcomingTouchpoints } from "@/lib/dashboard-data";
 import { useCapabilities } from "@/components/billing/capabilities";
@@ -47,6 +48,7 @@ interface PropertyDetailData {
   zipCode?: string;
   isDraft?: boolean;
   isTransferred?: boolean;
+  brokerageStatus?: 'stored' | 'broker_hold';
   transferredAt?: string | null;
 }
 interface PropertyDetailPanelProps {
@@ -75,7 +77,8 @@ export function PropertyDetailPanel({ property, cma, cmaLoading, cmaError, onRet
   } | null>(null);
   const [systemsOpen, setSystemsOpen] = useState(false);
   const [today] = useState(todayISO), [refreshing, setRefreshing] = useState(false);
-  const readOnly = !!property.isTransferred;
+  const brokerageStatus = property.brokerageStatus;
+  const readOnly = Boolean(property.isTransferred || brokerageStatus);
   const valueLoading = accessLoading || cmaLoading || refreshing;
   const refreshCma = async () => {
     if (refreshing || readOnly || !capabilities.property_valuation?.allowed) return;
@@ -90,9 +93,9 @@ export function PropertyDetailPanel({ property, cma, cmaLoading, cmaError, onRet
       setRefreshing(false);
     }
   };
-  const facts = useKeyedRequest(property.id, () => propertyAPI.getProperty(property.id));
-  const systemsReq = useKeyedRequest(property.isDraft ? null : property.id, () => systemsAPI.getSystems(property.id));
-  const docs = useKeyedRequest(property.id, () => documentAPI.getPropertyDocuments(property.id));
+  const facts = useKeyedRequest(property.id, () => propertyAPI.getProperty(property.id, Boolean(brokerageStatus)));
+  const systemsReq = useKeyedRequest(property.isDraft ? null : property.id, () => systemsAPI.getSystems(property.id, undefined, Boolean(brokerageStatus)));
+  const docs = useKeyedRequest(property.id, () => documentAPI.getPropertyDocuments(property.id, Boolean(brokerageStatus)));
   const month = useKeyedRequest(readOnly ? null : property.id, () => outreachAPI.getPropertyMonth(property.id));
   const nextMonth = useKeyedRequest(readOnly ? null : property.id + ':next', () => outreachAPI.getPropertyMonth(property.id, shiftMonth(today.slice(0, 7), 1)));
   const sent = useOutreachContacted();
@@ -159,11 +162,11 @@ export function PropertyDetailPanel({ property, cma, cmaLoading, cmaError, onRet
         </div>
       </div>
       <div className="flex gap-2 items-center max-md:w-full">
-        <Link className="property-primary max-md:flex-1" href={messageHref}>
+        {!brokerageStatus && <Link className="property-primary max-md:flex-1" href={messageHref}>
           <MessageSquare size={16} />
           {`Message ${first}`}
-        </Link>
-        {!readOnly && <button className="property-secondary" aria-label="Edit property" onClick={onEdit}>
+        </Link>}
+        {(!readOnly || brokerageStatus) && <button className="property-secondary disabled:opacity-50" aria-label="Edit property" disabled={!!brokerageStatus} onClick={onEdit}>
           <Pencil size={16} />
           <span className="md:hidden">Edit</span>
         </button>}
@@ -178,7 +181,12 @@ export function PropertyDetailPanel({ property, cma, cmaLoading, cmaError, onRet
     </header>
 
 
-    {readOnly && <p className="mx-6 my-3 rounded-xl bg-chip-gray p-3 text-sm text-chip-gray-ink">Transferred
+    {brokerageStatus && <section className="mx-6 my-3 space-y-2 rounded-xl border border-surface-border bg-note p-3 text-sm text-ink">
+      <div className="flex flex-wrap items-center gap-2"><LockKeyhole size={16} aria-hidden /><StatusBadge status={brokerageStatus} /></div>
+      <p className="font-bold">Read-only. This property is stored or awaiting a change by your brokerage.</p>
+      <p className="text-ink-muted">Brokerage records must be preserved. Your broker can store or reassign this home from the brokerage portfolio.</p>
+    </section>}
+    {property.isTransferred && <p className="mx-6 my-3 rounded-xl bg-chip-gray p-3 text-sm text-chip-gray-ink">Transferred
       {property.transferredAt ? ` on ${formatIsoDate(property.transferredAt)}` : ""}
       . This property is read-only.</p>}
 
@@ -307,7 +315,7 @@ export function PropertyDetailPanel({ property, cma, cmaLoading, cmaError, onRet
         </div>}
 
 
-        <OnboardingSummary propertyId={property.id} />
+        {!brokerageStatus && <OnboardingSummary propertyId={property.id} />}
 
       </>}
 
@@ -318,7 +326,7 @@ export function PropertyDetailPanel({ property, cma, cmaLoading, cmaError, onRet
         {!property.isDraft && !readOnly && <VerificationPanel propertyId={property.id} onResolved={systemsReq.refresh} />}
 
         {!!systems.length && <>
-          <PendingReplacements propertyId={property.id} refreshKey={systems} onResolved={systemsReq.refresh} />
+          {!readOnly && <PendingReplacements propertyId={property.id} refreshKey={systems} onResolved={systemsReq.refresh} />}
           <PermitNotices propertyId={property.id} systems={systems} onOpenHistory={system => setAction({ kind: "history", system })} />
         </>}
       </>}
@@ -387,12 +395,13 @@ export function PropertyDetailPanel({ property, cma, cmaLoading, cmaError, onRet
 
 
     {more && <Sheet title="Property actions" close={() => setMore(false)}>
-      {!readOnly && <button className="property-sheet-option" onClick={() => { setMore(false); onEdit?.(); }}>Re-extract</button>}
+      {(!readOnly || brokerageStatus) && <button className="property-sheet-option disabled:opacity-50" disabled={!!brokerageStatus} onClick={() => { setMore(false); onEdit?.(); }}>Re-extract</button>}
       <button className="property-sheet-option" onClick={() => { setMore(false); onDownload?.(); }}>View report</button>
       {!readOnly && capabilities.property_valuation?.allowed && <button className="property-sheet-option" disabled={refreshing || cmaLoading} onClick={refreshCma}>
         {refreshing ? "Getting latest value…" : "Get latest value"}
       </button>}
-      {!readOnly && <button className="property-sheet-option text-chip-red-ink" onClick={() => { setMore(false); onDelete?.(); }}>Delete</button>}
+      {(!readOnly || brokerageStatus) && <button className="property-sheet-option text-chip-red-ink disabled:opacity-50" disabled={!!brokerageStatus} onClick={() => { setMore(false); onDelete?.(); }}>Delete</button>}
+      {brokerageStatus && <p className="px-3 py-2 text-sm text-ink-muted">Brokerage records must be preserved. Your broker can store or reassign this home from the brokerage portfolio.</p>}
     </Sheet>}
 
 

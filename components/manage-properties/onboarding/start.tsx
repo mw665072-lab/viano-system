@@ -22,7 +22,7 @@ const primaryButton = 'onboarding-primary'
 
 export function OnboardingStart() {
     const router = useRouter()
-    const { quota, full, brokerage, firstHome, limit: propertyLimit, plan } = useAddPropertyUsage()
+    const { quota, full, brokerageFull, firstHome, limit: propertyLimit, plan } = useAddPropertyUsage()
     const params = useSearchParams()
     const flow: Flow = params.get('method') === 'bulk' ? 'bulk' : params.get('method') === 'manual' ? 'manual' : 'pdf'
     const pdfKind: DocumentKind = params.get('type') === '4point' ? '4point' : 'home_inspection'
@@ -67,7 +67,7 @@ export function OnboardingStart() {
             await quota.refresh()
         }
     }
-    const blocked = full || busy || quota.isLoading || !!quota.error || !!quota.blocker || quota.slots < 1
+    const blocked = full || brokerageFull || busy || quota.isLoading || !!quota.error || !!quota.blocker || quota.slots < 1
 
     // ---- Single PDF ----
     const choosePdf = (file: File | undefined) => {
@@ -99,7 +99,7 @@ export function OnboardingStart() {
     const update = (id: number, patch: Partial<SelectedFile>) => setSelected(current => current.map(item => item.id === id ? { ...item, ...patch } : item))
     const remove = (ids: number[]) => setSelected(current => current.filter(item => !ids.includes(item.id)))
     const uploadSelected = async () => {
-        if (lock.current || !checked.length) return
+        if (lock.current || blocked || !checked.length) return
         if (checked.length > quota.slots) { setError(`You have ${plural(quota.slots, 'upload slot', 'upload slots')} available. Select fewer files or review your saved drafts.`); return }
         const batch = [...checked]
         lock.current = true; setBusy(true); setError(null)
@@ -129,7 +129,7 @@ export function OnboardingStart() {
 
     // ---- Manual ----
     const manual = async () => {
-        if (lock.current) return
+        if (lock.current || blocked) return
         lock.current = true; setBusy(true); setError(null)
         try {
             const review = await onboardingAPI.create()
@@ -180,7 +180,7 @@ export function OnboardingStart() {
             <p className="flex-1 text-sm text-danger-ink">{quota.error}</p>
             <button type="button" onClick={() => void quota.refresh()} className="text-xs font-semibold text-danger-ink underline underline-offset-2">Retry quota check</button>
         </div>}
-        {full && brokerage ? <div role="alert" className="onboarding-warning">Your brokerage property allocation is full. Ask your broker for a larger allocation.</div> : (quota.blocker || limit || full) && <PlanLimitNotice
+        {brokerageFull ? <div role="alert" className="rounded-2xl border border-danger-ink/20 bg-chip-red p-4 text-sm text-danger-ink">Your brokerage property allocation is full. Ask your broker for a larger allocation.</div> : (quota.blocker || limit || full) && <PlanLimitNotice
             action={quota.blocker?.action ?? limit ?? 'upgrade'}
             buttonLabel={full && !quota.quota?.billing_lock ? 'Upgrade plan' : undefined}
             message={full && !quota.quota?.billing_lock && plan ? `You've used all ${propertyLimit} properties on ${plan}. Upgrade to add more.` : quota.blocker?.message ?? 'Your plan needs attention before another property can be added.'}
@@ -283,7 +283,7 @@ export function OnboardingStart() {
         <div className="onboarding-footer">
             {!firstHome && <Link className="onboarding-cancel" href="/manage-properties">Cancel</Link>}
             <div className="onboarding-actions">
-                {flow === 'pdf' && <Button type="button" onClick={() => void uploadPdf()} disabled={!pdfFile || blocked} aria-disabled={!pdfFile || blocked} className={primaryButton}>{busy ? busyLabel('Extracting…') : !pdfFile ? 'Extract details — add a PDF first' : blocked ? 'Extract details — no slots available' : 'Extract details'}</Button>}
+                {flow === 'pdf' && <Button type="button" onClick={() => void uploadPdf()} disabled={!pdfFile || blocked} aria-disabled={!pdfFile || blocked} className={primaryButton}>{busy ? busyLabel('Extracting…') : brokerageFull ? 'Extract details — no slots available' : !pdfFile ? 'Extract details — add a PDF first' : blocked ? 'Extract details — no slots available' : 'Extract details'}</Button>}
                 {flow === 'manual' && <Button type="button" onClick={() => void manual()} disabled={blocked} aria-disabled={blocked} className={primaryButton}>{busy ? busyLabel('Creating draft…') : blocked ? 'Start a manual draft — unavailable' : 'Start a manual draft'}</Button>}
                 {flow === 'bulk' && <Button type="button" onClick={() => void uploadSelected()} disabled={blocked || !checked.length || checked.length > quota.slots} aria-disabled={blocked || !checked.length || checked.length > quota.slots} className={primaryButton}>{busy ? busyLabel(progress) : !checked.length ? 'Confirm selected — add PDFs first' : `Confirm selected (${checked.length})`}</Button>}
             </div>

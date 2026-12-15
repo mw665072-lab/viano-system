@@ -1,23 +1,31 @@
 import { apiRequest, BROKER_CONTEXT_STORAGE_KEY, getCurrentUserId } from './api'
 
-export interface Membership { brokerage_id: string; name: string; role: 'broker' | 'agent'; can_manage: boolean; agent_seat: boolean; property_limit: number }
+export interface Membership { brokerage_id: string; name: string; broker_name?: string; role: 'broker' | 'agent'; can_manage: boolean; agent_seat: boolean; property_limit: number }
 export interface Overview { name: string; seat_limit: number; seats_reserved: number; property_limit: number; allocated_properties: number; active_properties: number; stored_properties: number; pending_properties: number; billing_policy: string }
 export interface Agent { user_id: string; name: string; email: string; role: string; active: boolean; agent_seat: boolean; revision: number; property_limit: number; active_properties: number; stored_properties: number; pending_properties: number }
 export interface Invitation { invitation_id: string; email: string; expires_at: string; property_limit: number }
-export interface BrokerProperty { property_id: string; name: string; address: string; client_name: string | null; user_id: string; status: string; revision: number }
+export interface BrokerProperty { property_id: string; name: string; address: string; location?: string | null; client_name: string | null; user_id: string; status: string; revision: number }
 export interface AuditEvent { event_id?: string; actor_id: string; action: string; subject_id?: string; date?: string; created_at?: string; details: Record<string, unknown> }
-export interface PropertyDetail extends BrokerProperty { read_only: boolean; documents: { document_id: string; name: string; type: string }[]; systems: { system_id: string; system_type: string; mfg_year: number | null; age_at_inspection: number | null }[]; improvements: { category: string; work_type: string; installed_year: number | null }[]; interests: { label: string | null; node_id: string | null }[]; contacts: { actor_id: string; date: string; title: string | null }[]; celebrations: { date: string; text: string }[]; history: AuditEvent[] }
-export interface Operation { operation_id: string; action: string; state: string; property_ids: string[]; target_user_id: string | null; blockers: { code: string; count: number }[]; created_at: string }
+export interface PropertyDetail extends BrokerProperty { read_only: boolean; documents: { document_id: string; name: string; type: string }[]; systems: { system_id: string; system_type: string; mfg_year: number | null; installed_year?: number | null; age_at_inspection: number | null }[]; improvements: { category: string; work_type: string; installed_year: number | null }[]; interests: { label: string | null; node_id: string | null }[]; contacts: { actor_id: string; date: string; title: string | null }[]; celebrations: { date: string; text: string }[]; history: AuditEvent[] }
+export interface Operation { operation_id: string; action: string; state: string; property_ids: string[]; target_user_id: string | null; blockers: { code: string; count: number }[]; created_at: string; completed_at?: string | null; last_rechecked_at?: string | null }
 export type Action = 'store' | 'activate' | 'reassign'
 export interface Preview { action: Action; target_user_id: string | null; properties: { property_id: string; name: string; source_user_id: string; status: string; revision: number }[]; blockers: { code: string; count: number }[]; history_preserved: boolean }
 export interface Removal { user_id: string; revision: number; properties: BrokerProperty[]; total_properties: number; pending_target_operations: string[]; can_remove: boolean }
 
 const root = (id: string) => `/api/brokerages/${encodeURIComponent(id)}`
 const post = <T>(url: string, body: unknown = {}) => apiRequest<T>(url, { method: 'POST', body: JSON.stringify(body) })
-export interface BrokeragePlan { slug: string; name: string; monthly_price_cents: number; seats: number; properties: number }
-export interface BrokerageBilling { test_mode: boolean; plans: BrokeragePlan[]; subscription: null | { plan: string | null; status: string; active: boolean; mode: string; monthly_price_cents: number; current_period_end: string | null; cancel_at_period_end: boolean; revision: number }; quotes: { request_id: string; seats: number; properties: number; notes: string; status: string }[] }
+export interface BrokeragePlan { slug: string; name: string; monthly_price_cents: number; seats: number; properties: number; stripe_checkout?: boolean }
+export interface BrokerageBilling { test_mode: boolean; stripe_test_mode?: boolean; stripe_portal?: boolean; scheduled_change?: { slug: string; name: string; effective_at: string } | null; plans: BrokeragePlan[]; subscription: null | { plan: string | null; status: string; active: boolean; mode: string; monthly_price_cents: number; current_period_end: string | null; cancel_at_period_end: boolean; revision: number }; quotes: { request_id: string; seats: number; properties: number; notes: string; status: string; created_at?: string }[] }
 export const brokerAPI = {
   billing: (id: string) => apiRequest<BrokerageBilling>(`${root(id)}/billing`),
+  checkout: (id: string, plan: string, expected_revision: number) => post<{ checkout_url: string } | { billing: BrokerageBilling }>(`${root(id)}/billing/checkout`, { plan, expected_revision }),
+  downgrade: (id: string, plan: string, expected_revision: number) => post<BrokerageBilling>(
+    `${root(id)}/billing/downgrade`, { plan, expected_revision }),
+  upgrade: (id: string, plan: string, expected_revision: number, proration_date?: number) => post<
+    { amount_due: number; proration_date: number } | { billing: BrokerageBilling } | { payment_pending: true; payment_url: string | null }
+  >(`${root(id)}/billing/upgrade`, { plan, expected_revision, proration_date }),
+  syncCheckout: (id: string) => post<BrokerageBilling>(`${root(id)}/billing/checkout/sync`),
+  portal: (id: string) => post<{ portal_url: string }>(`${root(id)}/billing/portal`),
   activateTestPlan: (id: string, plan: string, expected_revision: number) => post<BrokerageBilling>(`${root(id)}/billing/test-activate`, { plan, expected_revision }),
   cancelPlan: (id: string, expected_revision: number) => post<BrokerageBilling>(`${root(id)}/billing/cancel`, { expected_revision }),
   requestQuote: (id: string, seats: number, properties: number, notes: string) => post<{ request_id: string; status: string }>(`${root(id)}/billing/quote`, { seats, properties, notes }),
@@ -28,14 +36,14 @@ export const brokerAPI = {
   invite: (id: string, email: string, property_limit: number) => post<{ token: string; expires_at: string }>(`${root(id)}/invitations`, { email, property_limit }),
   revoke: (id: string, invitation: string) => post(`${root(id)}/invitations/${encodeURIComponent(invitation)}/revoke`),
   accept: (token: string) => post<{ membership: Membership }>('/api/brokerages/invitations/accept', { token }).finally(clearBrokerContext),
-  invitationPreview: (token: string) => post<{ name: string; email: string; property_limit: number }>('/api/brokerages/invitations/preview', { token }),
-  allocation: (id: string, agent: Agent, property_limit: number) => apiRequest(`${root(id)}/agents/${encodeURIComponent(agent.user_id)}/allocation`, { method: 'PATCH', body: JSON.stringify({ expected_revision: agent.revision, property_limit }) }),
+  invitationPreview: (token: string) => post<{ name: string; email: string; property_limit: number; expires_at: string }>('/api/brokerages/invitations/preview', { token }),
+  allocation: (id: string, agent: Pick<Agent, 'user_id' | 'revision'>, property_limit: number) => apiRequest<{ revision: number }>(`${root(id)}/agents/${encodeURIComponent(agent.user_id)}/allocation`, { method: 'PATCH', body: JSON.stringify({ expected_revision: agent.revision, property_limit }) }),
   removalPreview: (id: string, target: string) => post<Removal>(`${root(id)}/agents/${encodeURIComponent(target)}/removal-preview`),
   remove: (id: string, preview: Removal) => post(`${root(id)}/agents/${encodeURIComponent(preview.user_id)}/remove`, { expected_revision: preview.revision }),
   candidates: (id: string) => apiRequest<{ items: { property_id: string; name: string; address: string }[] }>(`${root(id)}/enrollment-candidates`),
   enroll: (id: string, property_ids: string[], consent: boolean) => post(`${root(id)}/property-enrollments`, { property_ids, consent }),
-  properties: (id: string, state = '', search = '', agent = '', offset = 0) => {
-    const query = new URLSearchParams({ offset: String(offset), limit: '50' });
+  properties: (id: string, state = '', search = '', agent = '', offset = 0, limit = 50) => {
+    const query = new URLSearchParams({ offset: String(offset), limit: String(limit) });
     if (state) query.set('state', state)
     if (search) query.set('search', search)
     if (agent) query.set('agent', agent)

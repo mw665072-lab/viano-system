@@ -4,6 +4,7 @@ import React, { useEffect, useState, useCallback, Suspense } from 'react'
 import { notFound, useRouter, useSearchParams, useParams, usePathname } from 'next/navigation';
 import { PropertiesWorkspace } from '@/components/manage-properties/workspace';
 
+import { getBrokerContext } from '@/lib/brokerages';
 import { fetchUserProcesses, fetchUserProperties } from '@/lib/dashboard-data';
 import { PropertyDetailPanel } from '@/components/manage-properties/detail';
 import { AlertCircle, Loader2, X, Upload, FileText, Trash2 } from 'lucide-react';
@@ -38,6 +39,7 @@ interface Property {
     negotiatedWins?: string
     isDraft?: boolean
     isTransferred?: boolean // Registration handed to another agent
+    brokerageStatus?: 'stored' | 'broker_hold';
     transferredAt?: string | null
 }
 
@@ -63,6 +65,7 @@ interface PropertyDetail {
     zipCode?: string
     isDraft?: boolean
     isTransferred?: boolean
+    brokerageStatus?: 'stored' | 'broker_hold';
     transferredAt?: string | null
 }
 
@@ -163,7 +166,9 @@ const Page = () => {
             // Fetch properties
             const processesRequest = join ? fetchUserProcesses() : processAPI.getUserProcesses();
             processesRequest.catch(() => {});
-            const apiProperties = await (join ? fetchUserProperties() : propertyAPI.getUserProperties());
+            const membership = await getBrokerContext().catch(() => null);
+            const includeLocked = membership?.role === 'agent';
+            const apiProperties = await (join ? fetchUserProperties(includeLocked) : propertyAPI.getUserProperties(includeLocked));
 
             // Fetch all processes for the user to get status info
             let processes: ProcessSummaryResponse[] = [];
@@ -226,6 +231,7 @@ const Page = () => {
                     zipCode: prop.zip_code ?? undefined,
                     negotiatedWins: prop.negotiated_wins ?? undefined,
                     isDraft: isDraft,
+                    brokerageStatus: includeLocked && (prop.status === 'stored' || prop.status === 'broker_hold') ? prop.status : undefined,
                     isTransferred: prop.status === 'transferred',
                     transferredAt: prop.transferred_at ?? null,
                 };
@@ -535,13 +541,14 @@ const Page = () => {
 
     // Open delete confirmation modal
     const openDeleteModal = (propertyId: string) => {
+        if (properties.some(property => property.id === propertyId && property.brokerageStatus)) return;
         setPropertyToDelete(propertyId);
         setIsDeleteModalOpen(true);
     };
 
     // Confirm and execute delete
     const confirmDelete = useCallback(async () => {
-        if (!propertyToDelete) return;
+        if (!propertyToDelete || properties.some(property => property.id === propertyToDelete && property.brokerageStatus)) return;
 
         const userId = getCurrentUserId();
         if (!userId) {
@@ -569,17 +576,18 @@ const Page = () => {
             setIsDeleteModalOpen(false);
             setPropertyToDelete(null);
         }
-    }, [propertyToDelete]);
+    }, [propertyToDelete, properties]);
 
     // Open restart process modal
     const handleOpenEditModal = useCallback((property: Property) => {
+        if (property.brokerageStatus) return;
         setEditFourPointFile(null);
         setEditHomeInspectionFile(null);
         setIsEditModalOpen(true);
     }, [properties]);
 
     const handleSavePropertyEdit = useCallback(async () => {
-        if (!selectedProperty) return;
+        if (!selectedProperty || selectedProperty.brokerageStatus) return;
 
         const userId = getCurrentUserId();
         if (!userId) {
@@ -655,6 +663,7 @@ const Page = () => {
         zipCode: selectedProperty.zipCode,
         isDraft: selectedProperty.isDraft,
         isTransferred: selectedProperty.isTransferred,
+        brokerageStatus: selectedProperty.brokerageStatus,
         transferredAt: selectedProperty.transferredAt,
     } : null;
 
@@ -665,7 +674,7 @@ const Page = () => {
             <PropertiesWorkspace properties={properties} selectedId={selectedId} isLoading={isLoading}
                 error={error} onRetry={() => { setError(null); void fetchPropertiesWithStatus(); }}
                 cmaMap={canValue && cmaRevision === accessRevision ? cmaMap : new Map()}>
-                {selectedProperty && selectedDetail && <PropertyDetailPanel key={`${selectedProperty.id}:${selectedProperty.processId}:${selectedProperty.detailedStatus}`}
+                {selectedProperty && selectedDetail && <PropertyDetailPanel key={`${selectedProperty.id}:${selectedProperty.processId}:${selectedProperty.detailedStatus}:${selectedProperty.brokerageStatus}`}
                     property={selectedDetail}
                     cma={canValue && cmaRevision === accessRevision ? cmaMap.get(selectedProperty.id) ?? null : null}
                     cmaLoading={isCmaLoading} cmaError={canValue && cmaError && !isCmaLoading} onRetryCma={() => setCmaAttempt(value => value + 1)} onCmaRefreshed={handleCmaRefreshed}

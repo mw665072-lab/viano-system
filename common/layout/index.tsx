@@ -1,6 +1,7 @@
 "use client";
 import { CapabilitiesProvider } from "@/components/billing/capabilities";
-import { getCurrentUserId } from "@/lib/api";
+import { getCurrentUserId, isAuthenticated, loginUrlFor } from "@/lib/api";
+import { getBrokerContext } from "@/lib/brokerages";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { type ReactNode, Suspense, useState, useEffect } from "react";
 import Link from 'next/link';
@@ -9,7 +10,6 @@ import Navbar from "../navbar";
 import Sidebar from "../sidebar";
 import { PageHeader } from "../header";
 import { MobileTabBar, MobileTopBar } from "../mobile-shell";
-import { isAuthenticated, loginUrlFor } from "@/lib/api";
 import { PageState, usePageState } from "./page-state";
 import { pageMetaFor, NOT_FOUND } from "@/lib/page-meta";
 
@@ -49,36 +49,50 @@ const Layout = ({ children }: LayoutProps) => {
 const AppLayout = ({ children }: LayoutProps) => {
     const { notFound } = usePageState();
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-    const [isCheckingAuth, setIsCheckingAuth] = useState(true);
+    const [agentAccess, setAgentAccess] = useState<{ path: string; userId: string | null; status: "allowed" | "public" | "error" } | null>(null);
+    const [accessAttempt, setAccessAttempt] = useState(0);
     const pathname = usePathname();
     const router = useRouter();
 
     // Auth and landing pages should bypass the sidebar/navbar layout
-    const isAuthPage = ["/forgot-password", "/broker/login", "/broker/signup", "/broker/invitation"].includes(pathname) || pathname === "/sign-up" || pathname.startsWith("/sign-up/") || pathname === "/login" || pathname === "/signup" || pathname === "/" || pathname === "/landing-page";
+    const brokerArea = pathname === "/broker" || pathname.startsWith("/broker/");
+    const isAuthPage = brokerArea || ["/forgot-password", "/login", "/signup", "/", "/landing-page"].includes(pathname) || pathname === "/sign-up" || pathname.startsWith("/sign-up/");
 
     useEffect(() => {
-        const timer = setTimeout(() => {
-        if (!isAuthPage && !notFound && !isAuthenticated()) {
-            // Come back to this exact page (e.g. the monthly SMS link) after logging in.
-            const returnPath = window.location.pathname + window.location.search;
-            router.replace(pathname.startsWith("/broker") && pathname !== "/broker/register" ? `/broker/login?next=${encodeURIComponent(returnPath)}` : loginUrlFor(returnPath));
-        } else {
-            setIsCheckingAuth(false);
-        }
+        if (isAuthPage) return;
+        let live = true;
+        const timer = window.setTimeout(() => {
+            if (!isAuthenticated()) {
+                if (notFound || pageMetaFor(pathname) === NOT_FOUND) {
+                    setAgentAccess({ path: pathname, userId: null, status: "public" });
+                } else {
+                    router.replace(loginUrlFor(window.location.pathname + window.location.search));
+                }
+                return;
+            }
+            const userId = getCurrentUserId();
+            getBrokerContext().then(membership => {
+                if (!live) return;
+                if (membership?.can_manage) router.replace("/broker");
+                else setAgentAccess({ path: pathname, userId, status: "allowed" });
+            }, () => {
+                if (live) setAgentAccess({ path: pathname, userId, status: "error" });
+            });
         }, 0);
-        return () => clearTimeout(timer);
-    }, [pathname, isAuthPage, notFound, router]);
+        return () => { live = false; window.clearTimeout(timer); };
+    }, [pathname, isAuthPage, notFound, router, accessAttempt]);
 
-    if (isAuthPage || (notFound && !isAuthenticated())) {
-        return <>{children}</>;
-    }
+    if (isAuthPage) return <>{children}</>;
 
-    if (isCheckingAuth) {
-        return <div hidden>{children}</div>;
-    }
-
-    // The brokerage overview owns its sidebar and header, after the same auth gate.
-    if (pathname === "/broker") return <>{children}</>;
+    const currentAccess = agentAccess?.path === pathname && agentAccess.userId === getCurrentUserId() ? agentAccess.status : null;
+    if (currentAccess === "public") return <>{children}</>;
+    if (currentAccess === "error") return <main className="p-6" role="alert">
+        Could not check account access. <button className="min-h-11 underline" onClick={() => {
+            setAgentAccess(null);
+            setAccessAttempt(value => value + 1);
+        }}>Try again</button>
+    </main>;
+    if (currentAccess !== "allowed") return <main className="p-6 text-ink-muted" role="status">Checking account access…</main>;
 
     const toggleSidebar = () => setIsSidebarOpen(open => !open);
 
