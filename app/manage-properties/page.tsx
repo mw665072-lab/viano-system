@@ -121,7 +121,8 @@ const Page = () => {
     const [cmaRevision, setCmaRevision] = useState(-1);
     const [cmaError, setCmaError] = useState(false);
     const [cmaAttempt, setCmaAttempt] = useState(0);
-    const isCmaLoading = canValue && cmaRevision !== accessRevision;
+    const [cmaSettledAttempt, setCmaSettledAttempt] = useState(-1);
+    const isCmaLoading = canValue && (cmaRevision !== accessRevision || cmaSettledAttempt !== cmaAttempt);
     const [isDownloading, setIsDownloading] = useState(false);
     const [downloadError, setDownloadError] = useState<string | null>(null);
 
@@ -263,8 +264,8 @@ const Page = () => {
         let live = true;
         if (canValue) propertyAPI.getCMABatch().then(values => {
             if (live) { setCmaMap(new Map(values.map(value => [value.property_id, value]))); setCmaError(false); }
-        }).catch(() => { if (live) { setCmaMap(new Map()); setCmaError(true); } })
-            .finally(() => { if (live) setCmaRevision(accessRevision); });
+        }).catch(() => { if (live) setCmaError(true); })
+            .finally(() => { if (live) { setCmaRevision(accessRevision); setCmaSettledAttempt(cmaAttempt); } });
         return () => { live = false; };
     }, [canValue, accessRevision, cmaAttempt]);
 
@@ -667,7 +668,7 @@ const Page = () => {
                 {selectedProperty && selectedDetail && <PropertyDetailPanel key={`${selectedProperty.id}:${selectedProperty.processId}:${selectedProperty.detailedStatus}`}
                     property={selectedDetail}
                     cma={canValue && cmaRevision === accessRevision ? cmaMap.get(selectedProperty.id) ?? null : null}
-                    cmaLoading={isCmaLoading} cmaError={canValue && cmaError} onRetryCma={() => setCmaAttempt(value => value + 1)} onCmaRefreshed={handleCmaRefreshed}
+                    cmaLoading={isCmaLoading} cmaError={canValue && cmaError && !isCmaLoading} onRetryCma={() => setCmaAttempt(value => value + 1)} onCmaRefreshed={handleCmaRefreshed}
                     onClose={closePropertyParam} onEdit={() => handleOpenEditModal(selectedProperty)}
                     onDownload={() => handleDownload(selectedProperty.id)}
                     onDelete={() => openDeleteModal(selectedProperty.id)}

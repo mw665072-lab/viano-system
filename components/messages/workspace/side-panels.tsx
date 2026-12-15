@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState } from "react"
 import { Copy, ThumbsUp } from "lucide-react"
 import { BUTTON_SECONDARY, ButtonLink, Chip, Skeleton } from "@/components/dashboard/home/ui"
-import { outreachAPI, type OutreachCard, type OutreachContactedItem } from "@/lib/api"
+import { outreachAPI, systemsAPI, type OutreachCard, type OutreachContactedItem } from "@/lib/api"
 import { systemLabel, typeChip } from "@/lib/dashboard-view"
 import { ClipboardUnavailableError, copyText } from "@/lib/outreach-dates"
 import { propertyMonth, shortDay, systemAgeTone, yearsLabel } from "@/lib/messages-view"
@@ -22,6 +22,11 @@ export function ClientPanel({ m, client, inline = false }: { m: MessagesPageStat
   const systems = useMemo(
     () => (m.systemsReq.data ?? []).find((p) => p.property_id === client.propertyId)?.flagged_systems ?? [],
     [m.systemsReq.data, client.propertyId],
+  )
+  const systemDetails = useSharedRequest(
+    systems.length ? `messages:systems:${client.propertyId}` : null,
+    () => systemsAPI.getSystems(client.propertyId),
+    { maxAge: 60_000 },
   )
   const month = propertyMonth(m.pending, m.sent, client.propertyId, m.selectedId, m.month)
   const Heading = inline ? "h3" : "h2"
@@ -50,10 +55,14 @@ export function ClientPanel({ m, client, inline = false }: { m: MessagesPageStat
             <ul className="space-y-2">
               {systems.map((system) => {
                 const tone = systemAgeTone(system)
+                const detail = systemDetails.data?.find(item => item.system_id === system.system_id)
+                const suffix = detail?.brand?.trim() || detail?.name?.trim() || system.name?.trim()
+                const type = systemLabel(system.system_type)
+                const label = suffix && suffix.toLowerCase() !== type.toLowerCase() ? `${type} · ${suffix}` : type
                 return (
                   <li key={system.system_id} className="flex items-center justify-between gap-2 text-sm text-ink">
-                    <span className="min-w-0 truncate">{system.name || systemLabel(system.system_type)}</span>
-                    <span title={tone === "red" ? "Past its typical life" : "Near the end of its typical life"}>
+                    <span className="min-w-0 break-words" title={label}>{label}</span>
+                    <span className="shrink-0" title={tone === "red" ? "Past its typical life" : "Near the end of its typical life"}>
                       <Chip tone={tone}>
                         {yearsLabel(system.current_age)}
                         <span className="sr-only">{tone === "red" ? ", past typical life" : ", near typical life"}</span>

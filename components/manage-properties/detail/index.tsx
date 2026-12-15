@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { MessageSquare, MoreHorizontal, Pencil, Info, Wrench, Plus } from "lucide-react";
+import { MessageSquare, MoreHorizontal, Pencil, Info, Wrench, Plus, RefreshCw } from "lucide-react";
 import { documentAPI, systemsAPI, propertyAPI, processAPI, outreachAPI, verificationAPI, type CMAResponse, type SystemResponse } from "@/lib/api";
 import { useKeyedRequest } from "@/lib/use-keyed-request";
 import { useOutreachContacted, useUpcomingTouchpoints } from "@/lib/dashboard-data";
@@ -67,7 +67,7 @@ interface PropertyDetailPanelProps {
   onShowToast?: (message: string, type: 'success' | 'error') => void;
 }
 export function PropertyDetailPanel({ property, cma, cmaLoading, cmaError, onRetryCma, onCmaRefreshed, onEdit, onDownload, onDelete, onContinueSetup, onShowToast }: PropertyDetailPanelProps) {
-  const { capabilities } = useCapabilities();
+  const { capabilities, loading: accessLoading } = useCapabilities();
   const [tab, setTab] = useState("overview"), [more, setMore] = useState(false), [add, setAdd] = useState(false);
   const [action, setAction] = useState<{
     kind: string;
@@ -76,6 +76,20 @@ export function PropertyDetailPanel({ property, cma, cmaLoading, cmaError, onRet
   const [systemsOpen, setSystemsOpen] = useState(false);
   const [today] = useState(todayISO), [refreshing, setRefreshing] = useState(false);
   const readOnly = !!property.isTransferred;
+  const valueLoading = accessLoading || cmaLoading || refreshing;
+  const refreshCma = async () => {
+    if (refreshing || readOnly || !capabilities.property_valuation?.allowed) return;
+    setRefreshing(true);
+    try {
+      const updatedCma = await propertyAPI.refreshCMA(property.id);
+      onCmaRefreshed?.(updatedCma);
+      setMore(false);
+    } catch {
+      onShowToast?.("Could not refresh home value", "error");
+    } finally {
+      setRefreshing(false);
+    }
+  };
   const facts = useKeyedRequest(property.id, () => propertyAPI.getProperty(property.id));
   const systemsReq = useKeyedRequest(property.isDraft ? null : property.id, () => systemsAPI.getSystems(property.id));
   const docs = useKeyedRequest(property.id, () => documentAPI.getPropertyDocuments(property.id));
@@ -106,6 +120,13 @@ export function PropertyDetailPanel({ property, cma, cmaLoading, cmaError, onRet
     value: string;
     note?: string;
   }[];
+  if (!cma && (accessLoading || capabilities.property_valuation?.allowed)) {
+    factsCells.unshift({
+      label: "HOME VALUE",
+      value: valueLoading ? "Loading estimate…" : cmaError ? "Couldn't load estimate" : "No estimate yet",
+      note: valueLoading ? "This may take a few moments." : cmaError ? "Retry to check the home value." : readOnly ? "No saved valuation for this property." : "Request the latest home value using refresh.",
+    });
+  }
   const renderSystems = (all: boolean) => systemsReq.error ? <PanelError label="Couldn't load systems" retry={systemsReq.retry} /> : systemsReq.isLoading ? <SkeletonRows count={4} /> : systems.length === 0 ? <div className="property-inner-card border-dashed text-sm">
     <Wrench className="mb-3 text-ink-muted" size={24} />
     <p className="font-bold">No systems recorded yet</p>
@@ -180,15 +201,26 @@ export function PropertyDetailPanel({ property, cma, cmaLoading, cmaError, onRet
 
     {(facts.isLoading || cmaLoading) && !factsCells.length ? <div aria-label="Loading property facts" className="h-24 m-4 rounded-xl bg-note animate-pulse" /> : !!factsCells.length && <div className="property-facts">
       {factsCells.map(f => <div className="property-fact" key={f.label}>
-        <p className="property-label mb-1">
-          {f.label}
-        </p>
-        <p className={`${f.label === "HOME VALUE" ? "text-xl md:text-[22px]" : "text-sm"} font-extrabold`}>
+        <div className="flex items-center gap-2 mb-1">
+          <p className="property-label">{f.label}</p>
+          {f.label === "HOME VALUE" && !readOnly && capabilities.property_valuation?.allowed && <button
+            type="button"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-note hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-wait disabled:opacity-50"
+            aria-label={valueLoading ? "Loading home value" : "Refresh home value"}
+            title={valueLoading ? "Loading home value" : "Refresh home value"}
+            aria-busy={valueLoading}
+            disabled={valueLoading}
+            onClick={refreshCma}>
+            <RefreshCw size={14} aria-hidden="true" className={valueLoading ? "animate-spin" : undefined} />
+          </button>}
+        </div>
+        <p aria-live={f.label === "HOME VALUE" ? "polite" : undefined} className={`${f.label === "HOME VALUE" && cma ? "text-xl md:text-[22px]" : "text-sm"} font-extrabold`}>
           {f.value}
         </p>
         {f.note && <p className="text-[11px] text-ink-muted mt-1">
           {f.note}
         </p>}
+        {f.label === "HOME VALUE" && cma && valueLoading && <p role="status" className="text-[11px] text-ink-muted mt-1">Updating estimate…</p>}
       </div>)}
     </div>}
 
@@ -357,18 +389,7 @@ export function PropertyDetailPanel({ property, cma, cmaLoading, cmaError, onRet
     {more && <Sheet title="Property actions" close={() => setMore(false)}>
       {!readOnly && <button className="property-sheet-option" onClick={() => { setMore(false); onEdit?.(); }}>Re-extract</button>}
       <button className="property-sheet-option" onClick={() => { setMore(false); onDownload?.(); }}>View report</button>
-      {!readOnly && capabilities.property_valuation?.allowed && <button className="property-sheet-option" disabled={refreshing} onClick={async () => {
-        setRefreshing(true); try {
-          onCmaRefreshed?.(await propertyAPI.refreshCMA(property.id));
-          setMore(false);
-        }
-          catch {
-            onShowToast?.("Could not refresh home value", "error");
-          }
-          finally {
-          setRefreshing(false);
-        }
-      }}>
+      {!readOnly && capabilities.property_valuation?.allowed && <button className="property-sheet-option" disabled={refreshing || cmaLoading} onClick={refreshCma}>
         {refreshing ? "Getting latest value…" : "Get latest value"}
       </button>}
       {!readOnly && <button className="property-sheet-option text-chip-red-ink" onClick={() => { setMore(false); onDelete?.(); }}>Delete</button>}
