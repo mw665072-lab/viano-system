@@ -16,10 +16,10 @@ import { boughtLabel } from "@/lib/dashboard-view"
 import { CardError, Chip, DashCard, IconSquare, LoadingLabel, Skeleton, ViewAllLink } from "./ui"
 
 const VIEW_ALL = "/top-appreciating-properties"
-const SHOWN = 2
+const SHOWN = 3
 
 /**
- * Top 2 from GET /api/property/opportunities (paid: property_valuation). Only this card locks: the
+ * Top positive gains from GET /api/property/opportunities (paid: property_valuation). Only this card locks: the
  * request starts alongside the access check, and a known lock or a 402/403 shows the upgrade notice.
  * There is no endpoint that drafts or sends an equity update, so "Share update" isn't offered.
  */
