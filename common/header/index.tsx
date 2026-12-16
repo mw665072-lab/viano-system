@@ -99,23 +99,30 @@ export function PageHeader({ meta, isProfilePage = false, onToggleSidebar }: Pag
         <div className="w-full flex-none bg-header border-b border-header-border">
             {/* Mobile: logo, add property and menu; the title is announced, the logo shown. */}
             <div className="flex lg:hidden items-center justify-between px-4 py-3">
-                <h1 className="sr-only">{title}</h1>
-                <Image
-                    src="/logo-dark.svg"
-                    alt="Viano Systems"
-                    width={155}
-                    height={52}
-                    priority
-                    className="h-11 w-auto dark:hidden"
-                />
-                <Image
-                    src="/Logo.svg"
-                    alt="Viano Systems"
-                    width={155}
-                    height={52}
-                    priority
-                    className="h-11 w-auto hidden dark:block"
-                />
+                {meta.eyebrow ? (
+                    <div className="min-w-0 pr-2">
+                        <p className="text-xs text-header-muted">{meta.eyebrow}</p>
+                        <h1 className="text-2xl font-bold text-header-foreground">{title}</h1>
+                    </div>
+                ) : <>
+                    <h1 className="sr-only">{title}</h1>
+                    <Image
+                        src="/logo-dark.svg"
+                        alt="Viano Systems"
+                        width={155}
+                        height={52}
+                        priority
+                        className="h-11 w-auto dark:hidden"
+                    />
+                    <Image
+                        src="/Logo.svg"
+                        alt="Viano Systems"
+                        width={155}
+                        height={52}
+                        priority
+                        className="h-11 w-auto hidden dark:block"
+                    />
+                </>}
                 <div className="flex items-center gap-2.5">
                     {showAddProperty && (
                         <AddPropertyControl
@@ -160,6 +167,7 @@ export function PageHeader({ meta, isProfilePage = false, onToggleSidebar }: Pag
             <header className="hidden lg:flex flex-nowrap items-center justify-between gap-4 px-8 py-[22px]">
                 {/* Fixed height, so the header is the same with or without a breadcrumb. */}
                 <div className="flex min-h-[58px] min-w-0 flex-1 flex-col justify-center">
+                    {meta.eyebrow && <p className="mb-1 text-[13px] text-header-muted">{meta.eyebrow}</p>}
                     {breadcrumb.length > 0 && (
                         // Inline: responsive.css gives every nav a 48px min-height on short landscape screens.
                         <nav aria-label="Breadcrumb" className="mb-1 min-w-0" style={{ minHeight: 0 }}>
