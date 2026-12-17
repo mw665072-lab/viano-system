@@ -15,7 +15,7 @@ import { pageMetaFor, NOT_FOUND } from "@/lib/page-meta";
 
 
 /** Pages that set their own padding (the dashboard's spacing differs on phones and desktop). */
-const SELF_PADDED = ["/shield", "/dashboard", "/messages", "/profile", "/requiring-action", "/top-appreciating-properties", "/billing"];
+const SELF_PADDED = ["/contractors", "/shield", "/dashboard", "/messages", "/profile", "/requiring-action", "/top-appreciating-properties", "/billing"];
 
 interface LayoutProps {
     children: ReactNode;

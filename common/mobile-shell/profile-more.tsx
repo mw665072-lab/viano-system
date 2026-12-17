@@ -3,7 +3,7 @@
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import type { ReactNode } from "react"
-import { ChevronRight, Lock, LogOut, Moon, Shield, Sparkles, Sun } from "lucide-react"
+import { ChevronRight, Wrench, LogOut, Moon, Shield, Sparkles, Sun } from "lucide-react"
 import { clearAuth } from "@/lib/api"
 import { useTheme } from "@/common/theme/theme-provider"
 import { usePlanUpgrade } from "@/components/billing/use-plan-upgrade"
@@ -54,15 +54,11 @@ export function ProfileMoreMobile() {
           </Link>
         </li>
         <li>
-          {/* Locked like the sidebar's item: there's no Contractors page yet, so it offers the upgrade. */}
-          <button type="button" onClick={upgrade.upgrade} className={ROW} aria-describedby="contractors-note">
-            <RowIcon><Lock className="h-[18px] w-[18px]" /></RowIcon>
-            <span className="min-w-0 flex-1">
-              <span className="block text-[15px] font-bold">Contractors</span>
-              <span id="contractors-note" className="block text-[13px] text-ink-muted">Available on Pro — upgrade to unlock</span>
-            </span>
-            <span className="text-[10px] font-bold text-ink-muted">PRO</span>
-          </button>
+          <Link href="/contractors" className={ROW}>
+            <RowIcon><Wrench className="h-[18px] w-[18px]" /></RowIcon>
+            <span className="min-w-0 flex-1 text-[15px] font-bold">Contractors</span>
+            <ChevronRight className="h-5 w-5 flex-none text-ink-muted" aria-hidden="true" />
+          </Link>
         </li>
         <li>
           <button type="button" role="switch" aria-checked={dark} onClick={toggleTheme} className={ROW}>

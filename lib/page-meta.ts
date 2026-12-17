@@ -13,6 +13,7 @@ export interface Crumb {
 export interface PageMeta {
     /** The header's h1. */
     title: string
+    eyebrow?: string
     /** Parent pages, shown above the title on sub-pages (and as the mobile back link). */
     breadcrumb?: Crumb[]
     /** Hides "Add New Property" (on the page that adds one). */
@@ -39,6 +40,7 @@ const PAGES: Record<string, PageMeta> = {
     "/manage-properties": { title: "Manage Properties" },
     "/manage-properties/add-properties": { title: "Add Property", breadcrumb: [MANAGE_PROPERTIES], hideAddProperty: true },
     "/shield": { title: "Shield" },
+    "/contractors": { title: "Contractors", eyebrow: "Choose a client and a service, then copy a ready-to-send list" },
     "/profile": { title: "Profile" },
     "/requiring-action": { title: "Properties Requiring Attention", breadcrumb: [DASHBOARD] },
     "/top-appreciating-properties": { title: "Top Appreciating Properties", breadcrumb: [DASHBOARD] },
