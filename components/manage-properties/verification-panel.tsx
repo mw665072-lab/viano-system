@@ -63,15 +63,15 @@ function VerificationPanelBody({ propertyId, reason = 'open_property', onResolve
         return () => { live = false }
     }, [propertyId, allowed])
     const active = request?.state === 'pending' || request?.state === 'running'
-    return <section aria-label="System verification" className="my-4 rounded-xl border border-gray-200 dark:border-white/10 p-4 space-y-2">
+    return <section aria-label="System verification" className="my-4 rounded-xl border border-control-border p-4 space-y-2">
         <h3 className="text-sm font-semibold">System verification</h3>
         {!allowed && <FeatureAccessNotice feature="permit_verification" />}
-        <p role="status" aria-live="polite" className="text-sm text-gray-500 dark:text-gray-400">
+        <p role="status" aria-live="polite" className="text-sm text-ink-muted ">
             {error ? 'We could not check verification status. Retry the status check below.' : busy && !request ? 'Checking verification status…' : verificationMessage(request, request?.reason ?? status?.reason)}
         </p>
-        {request?.next_retry_at && <p className="text-xs text-gray-500">Scheduled retry: {new Date(request.next_retry_at).toLocaleString()}</p>}
-        {status?.last_checked_at && <p className="text-xs text-gray-500">Last checked: {new Date(status.last_checked_at).toLocaleString()}</p>}
-        {status?.next_eligible_at && <p className="text-xs text-gray-500">Next new lookup: {new Date(status.next_eligible_at).toLocaleString()}. Saved evidence may be reused sooner.</p>}
+        {request?.next_retry_at && <p className="text-xs text-ink-muted">Scheduled retry: {new Date(request.next_retry_at).toLocaleString()}</p>}
+        {status?.last_checked_at && <p className="text-xs text-ink-muted">Last checked: {new Date(status.last_checked_at).toLocaleString()}</p>}
+        {status?.next_eligible_at && <p className="text-xs text-ink-muted">Next new lookup: {new Date(status.next_eligible_at).toLocaleString()}. Saved evidence may be reused sooner.</p>}
         {!!status?.open_review_count && <a href={`/messages/property/${encodeURIComponent(propertyId)}`} className="text-sm underline">Review {status.open_review_count} system update {status.open_review_count === 1 ? 'check' : 'checks'}</a>}
         <div className="flex flex-wrap gap-3 text-sm">
             <button type="button" onClick={readStatus} disabled={busy} className="underline disabled:opacity-50">Check status</button>

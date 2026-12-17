@@ -1,9 +1,10 @@
 "use client";
 import { useCapabilities } from "@/components/billing/capabilities";
-import React, { useEffect, useState, useMemo, useCallback, Suspense } from 'react'
-import { useRouter, useSearchParams } from 'next/navigation';
-import { PropertyList } from '@/components/manage-properties/list';
-import { useUrlParam } from '@/components/messages/use-item-param';
+import React, { useEffect, useState, useCallback, Suspense } from 'react'
+import { notFound, useRouter, useSearchParams, useParams, usePathname } from 'next/navigation';
+import { PropertiesWorkspace } from '@/components/manage-properties/workspace';
+
+import { getBrokerContext } from '@/lib/brokerages';
 import { fetchUserProcesses, fetchUserProperties } from '@/lib/dashboard-data';
 import { PropertyDetailPanel } from '@/components/manage-properties/detail';
 import { AlertCircle, Loader2, X, Upload, FileText, Trash2 } from 'lucide-react';
@@ -12,8 +13,6 @@ import { propertyAPI, processAPI, documentAPI, PropertyResponse, ProcessSummaryR
 import { Document, Packer, Paragraph, TextRun, HeadingLevel, AlignmentType, Table, TableRow, TableCell, WidthType, BorderStyle } from 'docx';
 
 
-// All possible process statuses from the workflow
-type ProcessStatus = "pending" | "started" | "downloading" | "generating_messages" | "storing_messages" | "completed" | "failed";
 
 // Display status for UI - shows raw backend status strings
 type DisplayStatus = string;
@@ -40,6 +39,7 @@ interface Property {
     negotiatedWins?: string
     isDraft?: boolean
     isTransferred?: boolean // Registration handed to another agent
+    brokerageStatus?: 'stored' | 'broker_hold';
     transferredAt?: string | null
 }
 
@@ -65,24 +65,25 @@ interface PropertyDetail {
     zipCode?: string
     isDraft?: boolean
     isTransferred?: boolean
+    brokerageStatus?: 'stored' | 'broker_hold';
     transferredAt?: string | null
 }
 
 // Status configuration with colors and messages
 // displayStatus is the raw backend status shown to users
 const STATUS_CONFIG: Record<string, { displayStatus: DisplayStatus; color: string; message: string; progress: number }> = {
-    pending: { displayStatus: "Pending", color: "bg-gray-100 text-gray-700", message: "Preparing to start...", progress: 0 },
+    pending: { displayStatus: "Pending", color: "bg-note text-ink-body", message: "Preparing to start...", progress: 0 },
     started: { displayStatus: "Started", color: "bg-blue-100 text-blue-700", message: "Process started", progress: 5 },
     downloading: { displayStatus: "Downloading", color: "bg-blue-100 text-blue-700", message: "Downloading documents...", progress: 10 },
     generating_messages: { displayStatus: "Generating Messages", color: "bg-purple-100 text-purple-700", message: "Analyzing documents...", progress: 50 },
     storing_messages: { displayStatus: "Storing Messages", color: "bg-blue-100 text-blue-700", message: "Saving messages...", progress: 90 },
     completed: { displayStatus: "Completed", color: "bg-emerald-100 text-emerald-700", message: "Process completed!", progress: 100 },
-    failed: { displayStatus: "Failed", color: "bg-red-100 text-red-700", message: "Process failed", progress: 0 },
+    failed: { displayStatus: "Failed", color: "bg-chip-red text-chip-red-ink", message: "Process failed", progress: 0 },
     insufficient_credits: { displayStatus: "Insufficient Credits", color: "bg-amber-100 text-amber-700", message: "AI credits exhausted", progress: 50 },
     paused: { displayStatus: "Paused", color: "bg-blue-100 text-blue-700", message: "Process paused", progress: 50 },
     in_progress: { displayStatus: "In Progress", color: "bg-blue-100 text-blue-700", message: "Processing documents...", progress: 30 },
     processing: { displayStatus: "Processing", color: "bg-blue-100 text-blue-700", message: "Processing documents...", progress: 30 },
-    error: { displayStatus: "Error", color: "bg-red-100 text-red-700", message: "Analysis error", progress: 0 },
+    error: { displayStatus: "Error", color: "bg-chip-red text-chip-red-ink", message: "Analysis error", progress: 0 },
     draft: { displayStatus: "Draft", color: "bg-amber-100 text-amber-700", message: "Waiting for confirmation", progress: 0 },
 };
 
@@ -97,8 +98,6 @@ function getStatusConfig(processStatus: string | undefined) {
 
 
 
-/** Status filter values that can be deep-linked via ?status=. */
-const STATUS_FILTERS = ['Draft', 'Pending', 'Completed'];
 
 const Page = () => {
     const { capabilities, revision: accessRevision } = useCapabilities();
@@ -106,22 +105,16 @@ const Page = () => {
     const router = useRouter();
     const searchParams = useSearchParams();
     const [properties, setProperties] = useState<Property[]>([]);
-    // View state lives in the URL (like Messages): ?property={id} opens the details panel and
-    // ?page={n} is the list page, so a refresh or a shared link keeps them.
-    const { value: selectedId, open: openPropertyParam, close: closePropertyParam } = useUrlParam('property');
-    const selectedProperty = useMemo(
-        () => (selectedId ? properties.find(p => p.id === selectedId) ?? null : null),
-        [properties, selectedId]
-    );
-    const pageParam = Number(searchParams.get('page'));
-    const requestedPage = Number.isInteger(pageParam) && pageParam > 1 ? pageParam : 1;
-    const setCurrentPage = useCallback((page: number) => {
+    const routeParams = useParams<{ id?: string }>();
+    const pathname = usePathname();
+    const basePath = pathname.startsWith('/manage-properties') ? '/manage-properties' : '/properties';
+    const selectedId = routeParams.id ?? searchParams.get('id') ?? searchParams.get('property');
+    const selectedProperty = properties.find(p => p.id === selectedId) ?? null;
+    const closePropertyParam = () => {
         const params = new URLSearchParams(searchParams.toString());
-        if (page > 1) params.set('page', String(page));
-        else params.delete('page');
-        const qs = params.toString();
-        router.replace(qs ? `/manage-properties?${qs}` : '/manage-properties', { scroll: false });
-    }, [router, searchParams]);
+        params.delete('id'); params.delete('property');
+        router.push(`${basePath}?${params}`, { scroll: false });
+    };
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
 
@@ -129,13 +122,10 @@ const Page = () => {
     // (no per-property loop). Keyed by property_id; a missing entry means "valuation pending".
     const [cmaMap, setCmaMap] = useState<Map<string, CMAResponse>>(new Map());
     const [cmaRevision, setCmaRevision] = useState(-1);
-    const isCmaLoading = canValue && cmaRevision !== accessRevision;
-    const [searchQuery, setSearchQuery] = useState('');
-    // Deep link: ?status=Draft (from the "Review drafts" button) pre-selects the status filter.
-    const [statusFilter, setStatusFilter] = useState(() => {
-        const status = searchParams.get('status');
-        return status && STATUS_FILTERS.includes(status) ? status : 'All Status';
-    });
+    const [cmaError, setCmaError] = useState(false);
+    const [cmaAttempt, setCmaAttempt] = useState(0);
+    const [cmaSettledAttempt, setCmaSettledAttempt] = useState(-1);
+    const isCmaLoading = canValue && (cmaRevision !== accessRevision || cmaSettledAttempt !== cmaAttempt);
     const [isDownloading, setIsDownloading] = useState(false);
     const [downloadError, setDownloadError] = useState<string | null>(null);
 
@@ -160,10 +150,6 @@ const Page = () => {
         setTimeout(() => setToast(null), 3000);
     };
 
-    // Sized so a page fits the list panel without an inner scrollbar (the stacked detail-open
-    // layout has taller rows, so 8 is the safe fit for both). Previous/Next then drive paging.
-    const itemsPerPage = 8;
-
     // Fetch properties and their process statuses from API
     // `join`: the initial load joins a request already in flight (StrictMode's second effect run)
     // instead of sending another; refreshes after a change always ask the server.
@@ -176,10 +162,13 @@ const Page = () => {
                 return;
             }
 
+            setError(null);
             // Fetch properties
             const processesRequest = join ? fetchUserProcesses() : processAPI.getUserProcesses();
             processesRequest.catch(() => {});
-            const apiProperties = await (join ? fetchUserProperties() : propertyAPI.getUserProperties());
+            const membership = await getBrokerContext().catch(() => null);
+            const includeLocked = membership?.role === 'agent';
+            const apiProperties = await (join ? fetchUserProperties(includeLocked) : propertyAPI.getUserProperties(includeLocked));
 
             // Fetch all processes for the user to get status info
             let processes: ProcessSummaryResponse[] = [];
@@ -205,13 +194,6 @@ const Page = () => {
                 const statusConfig = getStatusConfig(process?.status);
                 const progress = process?.progress ?? statusConfig.progress;
 
-                // Infer document count from process presence
-                // If a process record exists, it means the upload phase has completed
-                let documentsSubmitted = 0;
-                if (process) {
-                    documentsSubmitted = 2; // Assume both uploaded if process exists
-                }
-
                 // Handle draft properties
                 const isDraft = prop.is_draft === true;
                 let propStatus = statusConfig.displayStatus;
@@ -235,7 +217,7 @@ const Page = () => {
                     image: undefined,
                     type: undefined,
                     closingDate: undefined,
-                    createdAt: process?.process_start ? new Date(process.process_start).toLocaleDateString() : undefined, // Map from process_start
+                    createdAt: prop.created_at,
                     status: propStatus,
                     detailedStatus: propDetailedStatus,
                     statusColor: propStatusColor,
@@ -243,12 +225,13 @@ const Page = () => {
                     clientName: prop.client_name,
                     processId: process?.process_id,
                     progress: propProgress,
-                    documentsSubmitted: isDraft ? 1 : documentsSubmitted,
+                    documentsSubmitted: 0,
                     city: prop.city ?? undefined,
                     state: prop.state ?? undefined,
                     zipCode: prop.zip_code ?? undefined,
                     negotiatedWins: prop.negotiated_wins ?? undefined,
                     isDraft: isDraft,
+                    brokerageStatus: includeLocked && (prop.status === 'stored' || prop.status === 'broker_hold') ? prop.status : undefined,
                     isTransferred: prop.status === 'transferred',
                     transferredAt: prop.transferred_at ?? null,
                 };
@@ -286,11 +269,11 @@ const Page = () => {
     useEffect(() => {
         let live = true;
         if (canValue) propertyAPI.getCMABatch().then(values => {
-            if (live) setCmaMap(new Map(values.map(value => [value.property_id, value])));
-        }).catch(() => { if (live) setCmaMap(new Map()); })
-            .finally(() => { if (live) setCmaRevision(accessRevision); });
+            if (live) { setCmaMap(new Map(values.map(value => [value.property_id, value]))); setCmaError(false); }
+        }).catch(() => { if (live) setCmaError(true); })
+            .finally(() => { if (live) { setCmaRevision(accessRevision); setCmaSettledAttempt(cmaAttempt); } });
         return () => { live = false; };
-    }, [canValue, accessRevision]);
+    }, [canValue, accessRevision, cmaAttempt]);
 
     // Use ref to track if there are active processes (avoids stale closure)
     const hasActiveProcessRef = React.useRef(false);
@@ -558,13 +541,14 @@ const Page = () => {
 
     // Open delete confirmation modal
     const openDeleteModal = (propertyId: string) => {
+        if (properties.some(property => property.id === propertyId && property.brokerageStatus)) return;
         setPropertyToDelete(propertyId);
         setIsDeleteModalOpen(true);
     };
 
     // Confirm and execute delete
     const confirmDelete = useCallback(async () => {
-        if (!propertyToDelete) return;
+        if (!propertyToDelete || properties.some(property => property.id === propertyToDelete && property.brokerageStatus)) return;
 
         const userId = getCurrentUserId();
         if (!userId) {
@@ -592,17 +576,18 @@ const Page = () => {
             setIsDeleteModalOpen(false);
             setPropertyToDelete(null);
         }
-    }, [propertyToDelete]);
+    }, [propertyToDelete, properties]);
 
     // Open restart process modal
     const handleOpenEditModal = useCallback((property: Property) => {
+        if (property.brokerageStatus) return;
         setEditFourPointFile(null);
         setEditHomeInspectionFile(null);
         setIsEditModalOpen(true);
     }, [properties]);
 
     const handleSavePropertyEdit = useCallback(async () => {
-        if (!selectedProperty) return;
+        if (!selectedProperty || selectedProperty.brokerageStatus) return;
 
         const userId = getCurrentUserId();
         if (!userId) {
@@ -654,38 +639,6 @@ const Page = () => {
         }
     }, [selectedProperty, editFourPointFile, editHomeInspectionFile, fetchPropertiesWithStatus]);
 
-    // Filter properties based on search query and status
-    const filteredProperties = useMemo(() => {
-        return properties.filter(property => {
-            // Search filter
-            const searchLower = searchQuery.toLowerCase();
-            const matchesSearch = searchQuery === '' ||
-                property.name.toLowerCase().includes(searchLower) ||
-                property.location.toLowerCase().includes(searchLower) ||
-                (property.clientName && property.clientName.toLowerCase().includes(searchLower));
-
-            // Status filter - map display status to filter options
-            let matchesStatus = statusFilter === 'All Status';
-            if (!matchesStatus) {
-                matchesStatus = property.status === statusFilter;
-            }
-
-            return matchesSearch && matchesStatus;
-        });
-    }, [properties, searchQuery, statusFilter]);
-
-    // Calculate pagination (a ?page= past the end shows the last page)
-    const totalPages = Math.max(1, Math.ceil(filteredProperties.length / itemsPerPage));
-    const currentPage = Math.min(requestedPage, totalPages);
-    const paginatedProperties = filteredProperties.slice(
-        (currentPage - 1) * itemsPerPage,
-        currentPage * itemsPerPage
-    );
-
-    // Transform properties for PropertyList component (needs specific status type)
-    const listProperties = paginatedProperties;
-
-
     // Generate property details for selected property
     // Note: documentsTotal is set to actual submitted count so 1/1 or 2/2 both show as complete
     const selectedDetail: PropertyDetail | null = selectedProperty ? {
@@ -693,12 +646,12 @@ const Page = () => {
         name: selectedProperty.name,
         address: selectedProperty.name, // The user wants full address, which is property_name/name
         location: selectedProperty.location,
-        type: selectedProperty.type || "Property",
-        client: selectedProperty.clientName || "N/A",
+        type: selectedProperty.type || "",
+        client: selectedProperty.clientName || "",
         closingDays: 0,
         status: selectedProperty.status,
         documentsSubmitted: selectedProperty.documentsSubmitted,
-        documentsTotal: 2, // Fixed: Always 2 (4-Point and Home Inspection)
+        documentsTotal: 0, // Actual documents load in the detail panel
         aiAnalysisProgress: selectedProperty.progress,
         totalIssues: 0,
         criticalIssues: 0,
@@ -710,135 +663,40 @@ const Page = () => {
         zipCode: selectedProperty.zipCode,
         isDraft: selectedProperty.isDraft,
         isTransferred: selectedProperty.isTransferred,
+        brokerageStatus: selectedProperty.brokerageStatus,
         transferredAt: selectedProperty.transferredAt,
     } : null;
 
-    const handlePageChange = (page: number) => {
-        setCurrentPage(page);
-    };
-
-    const handleSelectProperty = (property: { id: string }) => {
-        // Find the full property from our state
-        const fullProperty = properties.find(p => p.id === property.id);
-        if (!fullProperty) return;
-
-        // If draft, navigate to add-properties page to continue setup
-        if (fullProperty.isDraft) {
-            router.push(`/manage-properties/add-properties?draft=${fullProperty.id}`);
-            return;
-        }
-
-        openPropertyParam(fullProperty.id);
-    };
-
-    const handleCloseDetail = () => {
-        closePropertyParam();
-    };
-
-    // A new search or filter starts again from page 1.
-    const handleSearchChange = (query: string) => {
-        setSearchQuery(query);
-        if (currentPage !== 1) setCurrentPage(1);
-    };
-
-    const handleStatusFilterChange = (status: string) => {
-        setStatusFilter(status);
-        if (currentPage !== 1) setCurrentPage(1);
-    };
+    if (selectedId && !isLoading && !error && !selectedProperty) notFound();
 
     return (
-        <div className="lg:h-full flex flex-col bg-[#F8F9FB] dark:bg-[#0f0f0f]">
-            {/* Error Message */}
-            {error && (
-                <div className="bg-red-50 border-l-4 border-red-500 p-4 mb-4">
-                    <div className="flex items-center">
-                        <AlertCircle className="h-5 w-5 text-red-500 mr-2" />
-                        <p className="text-red-700">{error}</p>
-                    </div>
-                </div>
-            )}
-
-            {/* Download Error Message */}
-            {downloadError && (
-                <div className="bg-amber-50 border-l-4 border-amber-500 p-4 mb-4">
-                    <div className="flex items-center">
-                        <AlertCircle className="h-5 w-5 text-amber-500 mr-2" />
-                        <p className="text-amber-700">{downloadError}</p>
-                        <button
-                            onClick={() => setDownloadError(null)}
-                            className="ml-auto text-amber-600 hover:text-amber-800"
-                        >
-                            ×
-                        </button>
-                    </div>
-                </div>
-            )}
-
-            {/* Content Layout */}
-            <div className="flex flex-1 lg:overflow-hidden gap-4 p-4">
-                {/* Left Panel - Property List. Narrower while details are open so the details get the room. */}
-                <div className={`flex flex-col bg-white dark:bg-[#1a1a1a] border border-gray-100 dark:border-white/10 rounded-2xl overflow-hidden lg:h-full transition-all duration-300 ${
-                    selectedProperty && selectedDetail
-                        ? 'w-full lg:w-80 xl:w-[22rem] 2xl:w-96 lg:flex-none'
-                        : 'w-full'
-                }`}>
-                    <PropertyList
-                        properties={listProperties}
-                        selectedPropertyId={selectedProperty?.id}
-                        isLoading={isLoading}
-                        onSelectProperty={handleSelectProperty}
-                        onCloseDetails={handleCloseDetail}
-                        onDeleteProperty={openDeleteModal}
-                        currentPage={currentPage}
-                        totalPages={totalPages}
-                        onPageChange={handlePageChange}
-                        clientCount={filteredProperties.length}
-                        searchQuery={searchQuery}
-                        onSearchChange={handleSearchChange}
-                        statusFilter={statusFilter}
-                        onStatusFilterChange={handleStatusFilterChange}
-                        expanded={!(selectedProperty && selectedDetail)}
-                    />
-                </div>
-
-                {/* Right Panel - Property Detail (only shown when property selected) */}
-                {selectedProperty && selectedDetail && (
-                    <>
-                        {/* Desktop Detail Panel */}
-                        <div className="fixed inset-0 z-50 lg:relative lg:inset-auto lg:z-auto flex flex-col flex-1 min-w-0 bg-white dark:bg-[#1a1a1a] border border-gray-100 dark:border-white/10 lg:rounded-2xl overflow-hidden">
-                            <PropertyDetailPanel
-                                property={selectedDetail}
-                                cma={canValue && cmaRevision === accessRevision ? cmaMap.get(selectedProperty.id) ?? null : null}
-                                cmaLoading={isCmaLoading}
-                                onCmaRefreshed={handleCmaRefreshed}
-                                onClose={handleCloseDetail}
-                                onEdit={() => handleOpenEditModal(selectedProperty)}
-                                onDownload={() => handleDownload(selectedProperty.id)}
-                                onDelete={() => openDeleteModal(selectedProperty.id)}
-                                onContinueSetup={() => router.push(`/manage-properties/add-properties?draft=${selectedProperty.id}`)}
-                                onShowToast={showToast}
-                            />
-                            {isDownloading && (
-                                <div className="absolute inset-0 bg-white/80 flex items-center justify-center">
-                                    <Loader2 className="h-8 w-8 animate-spin text-primary" />
-                                </div>
-                            )}
-                        </div>
-
-                    </>
-                )}
-            </div>
+        <div className="properties-page h-full min-h-0 bg-page text-ink font-manrope">
+            <PropertiesWorkspace properties={properties} selectedId={selectedId} isLoading={isLoading}
+                error={error} onRetry={() => { setError(null); void fetchPropertiesWithStatus(); }}
+                cmaMap={canValue && cmaRevision === accessRevision ? cmaMap : new Map()}>
+                {selectedProperty && selectedDetail && <PropertyDetailPanel key={`${selectedProperty.id}:${selectedProperty.processId}:${selectedProperty.detailedStatus}:${selectedProperty.brokerageStatus}`}
+                    property={selectedDetail}
+                    cma={canValue && cmaRevision === accessRevision ? cmaMap.get(selectedProperty.id) ?? null : null}
+                    cmaLoading={isCmaLoading} cmaError={canValue && cmaError && !isCmaLoading} onRetryCma={() => setCmaAttempt(value => value + 1)} onCmaRefreshed={handleCmaRefreshed}
+                    onClose={closePropertyParam} onEdit={() => handleOpenEditModal(selectedProperty)}
+                    onDownload={() => handleDownload(selectedProperty.id)}
+                    onDelete={() => openDeleteModal(selectedProperty.id)}
+                    onContinueSetup={() => router.push(`/manage-properties/add-properties?draft=${selectedProperty.id}`)}
+                    onShowToast={showToast} />}
+            </PropertiesWorkspace>
+            {isDownloading && <div role="status" className="fixed bottom-24 right-6 rounded-xl border border-surface-border bg-surface p-4 shadow-lg">Preparing report?</div>}
+            {downloadError && <div role="alert" className="fixed bottom-24 right-6 rounded-xl bg-chip-red p-4 text-chip-red-ink">{downloadError}<button className="ml-3 min-h-11" onClick={() => setDownloadError(null)}>Dismiss</button></div>}
 
             {/* Edit Property Modal */}
             {isEditModalOpen && selectedProperty && (
-                <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-                    <div className="bg-white rounded-lg shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
-                        <div className="p-6 border-b border-gray-200 flex items-center justify-between sticky top-0 bg-white">
-                            <h2 className="text-xl font-bold text-gray-900">Edit Property</h2>
-                            <p className="text-sm text-gray-500">Upload new documents to update the property</p>
+                <div className="fixed inset-0 bg-foreground/40 flex items-center justify-center z-50 p-4">
+                    <div className="bg-surface rounded-lg shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+                        <div className="p-6 border-b border-control-border flex items-center justify-between sticky top-0 bg-surface">
+                            <h2 className="text-xl font-bold text-ink">Edit Property</h2>
+                            <p className="text-sm text-ink-muted">Upload new documents to update the property</p>
                             <button
                                 onClick={() => setIsEditModalOpen(false)}
-                                className="text-gray-400 hover:text-gray-600 transition-colors"
+                                className="text-ink-muted hover:text-ink-muted transition-colors"
                             >
                                 <X className="h-6 w-6" />
                             </button>
@@ -846,18 +704,18 @@ const Page = () => {
 
                         <div className="p-6 space-y-6">
                             {/* Property Info Display */}
-                            <div className="bg-gray-50 p-4 rounded-lg">
-                                <h3 className="font-semibold text-gray-900 mb-2">{selectedProperty.name}</h3>
-                                <p className="text-sm text-gray-600">{selectedProperty.location}</p>
+                            <div className="bg-note p-4 rounded-lg">
+                                <h3 className="font-semibold text-ink mb-2">{selectedProperty.name}</h3>
+                                <p className="text-sm text-ink-muted">{selectedProperty.location}</p>
                                 {selectedProperty.clientName && (
-                                    <p className="text-sm text-gray-600 mt-1">Client: {selectedProperty.clientName}</p>
+                                    <p className="text-sm text-ink-muted mt-1">Client: {selectedProperty.clientName}</p>
                                 )}
                             </div>
 
                             {/* Document Upload Section */}
                             <div>
-                                <h3 className="font-semibold text-gray-900 mb-2">Upload Documents (Optional)</h3>
-                                <p className="text-sm text-gray-600 mb-4">
+                                <h3 className="font-semibold text-ink mb-2">Upload Documents (Optional)</h3>
+                                <p className="text-sm text-ink-muted mb-4">
                                     {(editFourPointFile ? 1 : 0) + (editHomeInspectionFile ? 1 : 0)} document(s) selected
                                 </p>
                                 <p className="text-xs text-amber-600 mb-4">
@@ -866,7 +724,7 @@ const Page = () => {
 
                                 {/* 4-Point File Upload */}
                                 <div className="mb-4">
-                                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                                    <label className="block text-sm font-medium text-ink-body mb-2">
                                         4-Point Inspection Report
                                     </label>
                                     <input
@@ -879,28 +737,28 @@ const Page = () => {
                                     {!editFourPointFile ? (
                                         <button
                                             onClick={() => document.getElementById('edit-fourpoint-upload')?.click()}
-                                            className="w-full h-[100px] rounded-lg border-2 border-dashed border-gray-300 hover:border-[#E8730A] transition-colors flex flex-col items-center justify-center gap-2"
+                                            className="w-full h-[100px] rounded-lg border-2 border-dashed border-control-border hover:border-primary transition-colors flex flex-col items-center justify-center gap-2"
                                         >
-                                            <Upload className="h-8 w-8 text-gray-400" />
-                                            <span className="text-sm text-gray-600">4-Point File</span>
+                                            <Upload className="h-8 w-8 text-ink-muted" />
+                                            <span className="text-sm text-ink-muted">4-Point File</span>
                                         </button>
                                     ) : (
-                                        <div className="relative p-4 bg-[#E8730A]/10 rounded-lg border border-[#E8730A]/30">
+                                        <div className="relative p-4 bg-primary/10 rounded-lg border border-primary/30">
                                             <button
                                                 onClick={() => setEditFourPointFile(null)}
-                                                className="absolute top-2 right-2 text-red-500 hover:text-red-700"
+                                                className="absolute top-2 right-2 text-chip-red-ink hover:text-chip-red-ink"
                                             >
                                                 <X className="h-5 w-5" />
                                             </button>
                                             <FileText className="h-6 w-6 text-primary mb-2" />
-                                            <p className="text-sm font-medium text-gray-900">{editFourPointFile.name}</p>
+                                            <p className="text-sm font-medium text-ink">{editFourPointFile.name}</p>
                                         </div>
                                     )}
                                 </div>
 
                                 {/* Home Inspection File Upload */}
                                 <div>
-                                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                                    <label className="block text-sm font-medium text-ink-body mb-2">
                                         Home Inspection Report
                                     </label>
                                     <input
@@ -913,28 +771,28 @@ const Page = () => {
                                     {!editHomeInspectionFile ? (
                                         <button
                                             onClick={() => document.getElementById('edit-homeinspection-upload')?.click()}
-                                            className="w-full h-[100px] rounded-lg border-2 border-dashed border-gray-300 hover:border-[#E8730A] transition-colors flex flex-col items-center justify-center gap-2"
+                                            className="w-full h-[100px] rounded-lg border-2 border-dashed border-control-border hover:border-primary transition-colors flex flex-col items-center justify-center gap-2"
                                         >
-                                            <Upload className="h-8 w-8 text-gray-400" />
-                                            <span className="text-sm text-gray-600">Home Inspection</span>
+                                            <Upload className="h-8 w-8 text-ink-muted" />
+                                            <span className="text-sm text-ink-muted">Home Inspection</span>
                                         </button>
                                     ) : (
-                                        <div className="relative p-4 bg-[#E8730A]/10 rounded-lg border border-[#E8730A]/30">
+                                        <div className="relative p-4 bg-primary/10 rounded-lg border border-primary/30">
                                             <button
                                                 onClick={() => setEditHomeInspectionFile(null)}
-                                                className="absolute top-2 right-2 text-red-500 hover:text-red-700"
+                                                className="absolute top-2 right-2 text-chip-red-ink hover:text-chip-red-ink"
                                             >
                                                 <X className="h-5 w-5" />
                                             </button>
                                             <FileText className="h-6 w-6 text-primary mb-2" />
-                                            <p className="text-sm font-medium text-gray-900">{editHomeInspectionFile.name}</p>
+                                            <p className="text-sm font-medium text-ink">{editHomeInspectionFile.name}</p>
                                         </div>
                                     )}
                                 </div>
                             </div>
                         </div>
 
-                        <div className="p-6 border-t border-gray-200 flex gap-3 sticky bottom-0 bg-white">
+                        <div className="p-6 border-t border-control-border flex gap-3 sticky bottom-0 bg-surface">
                             <Button
                                 variant="outline"
                                 onClick={() => setIsEditModalOpen(false)}
@@ -964,14 +822,14 @@ const Page = () => {
 
             {/* Delete Confirmation Modal */}
             {isDeleteModalOpen && (
-                <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-                    <div className="bg-white rounded-2xl max-w-md w-full shadow-xl overflow-hidden">
+                <div className="fixed inset-0 bg-foreground/40 flex items-center justify-center z-50 p-4">
+                    <div className="bg-surface rounded-2xl max-w-md w-full shadow-xl overflow-hidden">
                         <div className="p-6 text-center">
-                            <div className="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-4">
-                                <Trash2 className="w-8 h-8 text-red-600" />
+                            <div className="w-16 h-16 bg-chip-red rounded-full flex items-center justify-center mx-auto mb-4">
+                                <Trash2 className="w-8 h-8 text-chip-red-ink" />
                             </div>
-                            <h3 className="text-xl font-semibold text-gray-900 mb-2">Delete Property</h3>
-                            <p className="text-gray-500 mb-6">
+                            <h3 className="text-xl font-semibold text-ink mb-2">Delete Property</h3>
+                            <p className="text-ink-muted mb-6">
                                 Are you sure you want to delete this property? This action cannot be undone.
                             </p>
                             <div className="flex gap-3">
@@ -988,7 +846,7 @@ const Page = () => {
                                 </Button>
                                 <Button
                                     onClick={confirmDelete}
-                                    className="flex-1 bg-red-600 hover:bg-red-700 text-white"
+                                    className="flex-1 bg-destructive hover:bg-destructive/90 text-primary-foreground"
                                     disabled={isDeleting}
                                 >
                                     {isDeleting ? (
@@ -1008,12 +866,12 @@ const Page = () => {
 
             {/* Toast Notification */}
             {toast && (
-                <div className={`fixed bottom-6 right-6 z-50 px-6 py-4 rounded-xl shadow-lg flex items-center gap-3 transform transition-all duration-300 ${toast.type === 'success'
-                    ? 'bg-emerald-600 text-white'
-                    : 'bg-red-600 text-white'
+                <div className={`fixed bottom-24 md:bottom-6 right-6 z-50 px-6 py-4 rounded-xl shadow-lg flex items-center gap-3 transform transition-all duration-300 ${toast.type === 'success'
+                    ? 'bg-chip-green text-chip-green-ink'
+                    : 'bg-chip-red text-chip-red-ink'
                     }`}>
                     {toast.type === 'success' ? (
-                        <div className="w-6 h-6 bg-white/20 rounded-full flex items-center justify-center">
+                        <div className="w-6 h-6 bg-surface/20 rounded-full flex items-center justify-center">
                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" />
                             </svg>
@@ -1030,7 +888,7 @@ const Page = () => {
 
 // useSearchParams (for ?status=) needs a Suspense boundary for static prerendering.
 const ManagePropertiesPage = () => (
-    <Suspense fallback={<div className="h-full bg-[#F8F9FB] dark:bg-[#0f0f0f]" />}>
+    <Suspense fallback={<div className="h-full bg-page" />}>
         <Page />
     </Suspense>
 )

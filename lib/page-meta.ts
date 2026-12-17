@@ -13,6 +13,7 @@ export interface Crumb {
 export interface PageMeta {
     /** The header's h1. */
     title: string
+    eyebrow?: string
     /** Parent pages, shown above the title on sub-pages (and as the mobile back link). */
     breadcrumb?: Crumb[]
     /** Hides "Add New Property" (on the page that adds one). */
@@ -28,27 +29,31 @@ const DASHBOARD: Crumb = { label: "Dashboard", href: "/dashboard" }
 const MESSAGES: Crumb = { label: "Messages", href: "/messages" }
 const MANAGE_PROPERTIES: Crumb = { label: "Manage Properties", href: "/manage-properties" }
 
-export const NOT_FOUND: PageMeta = { title: "Page Not Found" }
+export const NOT_FOUND: PageMeta = { title: "Page not found" }
 
 const PAGES: Record<string, PageMeta> = {
     "/dashboard": { title: "Dashboard", greeting: true },
     "/messages": { title: "Messages" },
     "/messages/contacted": { title: "Recently Contacted", breadcrumb: [MESSAGES] },
     "/messages/celebrations": { title: "Reconnection Opportunities", breadcrumb: [MESSAGES] },
+    "/properties": { title: "Manage Properties" },
     "/manage-properties": { title: "Manage Properties" },
     "/manage-properties/add-properties": { title: "Add Property", breadcrumb: [MANAGE_PROPERTIES], hideAddProperty: true },
     "/shield": { title: "Shield" },
+    "/contractors": { title: "Contractors", eyebrow: "Choose a client and a service, then copy a ready-to-send list" },
     "/profile": { title: "Profile" },
     "/requiring-action": { title: "Properties Requiring Attention", breadcrumb: [DASHBOARD] },
     "/top-appreciating-properties": { title: "Top Appreciating Properties", breadcrumb: [DASHBOARD] },
     "/recent-alerts": { title: "Property Alerts", breadcrumb: [DASHBOARD] },
     "/upcoming-touchpoints": { title: "Upcoming Touchpoints", breadcrumb: [DASHBOARD] },
-    "/billing": { title: "Billing" },
+    "/billing": { title: "Plans & billing" },
     "/broker": { title: "Brokerage" },
 }
 
 /** Sections whose sub-paths are the same page (brokerage tabs, billing results, the message redirect). */
 const SECTIONS: [prefix: string, page: string][] = [
+    ["/properties/", "/properties"],
+    ["/manage-properties/", "/manage-properties"],
     ["/broker/", "/broker"],
     ["/billing/", "/billing"],
     ["/messages/property/", "/messages"],

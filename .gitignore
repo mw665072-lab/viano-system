@@ -53,3 +53,4 @@ report/
 /playwright-report/
 /test-results-local/
 /playwright-report-local/
+/.preview/

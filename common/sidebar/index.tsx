@@ -1,21 +1,22 @@
 "use client";
-import { Home, Building2, User, LogOut, Shield, Lock, LayoutDashboard, MessageSquare, Sparkles } from "lucide-react";
+import { Building2, User, LogOut, Shield, Wrench, LayoutDashboard, MessageSquare, Sparkles } from "lucide-react";
 import { useRouter, usePathname } from 'next/navigation';
 import { clearAuth, getStoredUserInfo } from '@/lib/api';
-import { useCapabilities } from '@/components/billing/capabilities';
-import { getBrokerContext } from '@/lib/brokerages';
+import { usePlanUpgrade } from '@/components/billing/use-plan-upgrade';
+import { useBrokerMembership } from '@/lib/use-broker-membership';
+import { BrokerageMemberCard } from '@/components/billing/brokerage-member';
 import { formatUserRole, useCurrentUser } from '@/lib/current-user';
 import { ThemeToggle } from '@/common/theme/theme-toggle';
 import { useSmsConsent } from '@/common/sms-consent/sms-consent-provider';
-import { UpgradeModal } from '@/components/billing/upgrade-modal';
 import Image from 'next/image';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useRef } from 'react';
 
 interface SidebarProps {
   onClose?: () => void;
+  inactive?: boolean;
 }
 
-export default function Sidebar({ onClose }: SidebarProps) {
+export default function Sidebar({ onClose, inactive = false }: SidebarProps) {
   const router = useRouter();
   const pathname = usePathname();
   const [storedName] = useState(() => getStoredUserInfo().name ?? '');
@@ -24,10 +25,8 @@ export default function Sidebar({ onClose }: SidebarProps) {
   // The same `role` field the profile page shows, through the same formatter.
   const userRole = formatUserRole(currentUser?.role);
   const [menuOpen, setMenuOpen] = useState(false);
-  const { fundingSource, brokerageName } = useCapabilities();
-  const [brokerAdmin, setBrokerAdmin] = useState(false);
-  const [lockedHint, setLockedHint] = useState<string | null>(null);
-  const [upgradeOpen, setUpgradeOpen] = useState(false);
+  // Upgrade Plan: routes like everywhere else and hides on the top plan.
+  const { upgrade: handleUpgrade, label: upgradeLabel, isTopPlan, modal: upgradeModal } = usePlanUpgrade();
 
   // Text-alerts (TCPA SMS consent) â€” shared context so the sidebar and profile
   // toggles stay in lockstep in real time.
@@ -39,32 +38,16 @@ export default function Sidebar({ onClose }: SidebarProps) {
     toggleConsent: handleToggleSms,
   } = useSmsConsent();
 
-  // Brokerage membership: fetched once per session (`membership: null` means none), shared by every
-  // render of the sidebar. Re-read on navigation only hits the cache unless it was cleared (joining
-  // or creating a brokerage clears it).
-  const [brokerMember, setBrokerMember] = useState(false);
-  useEffect(() => {
-    let active = true;
-    getBrokerContext().then(
-      membership => { if (active) { setBrokerMember(Boolean(membership)); setBrokerAdmin(Boolean(membership?.can_manage)); } },
-      () => { if (active) { setBrokerMember(false); setBrokerAdmin(false); } },
-    );
-    return () => { active = false; };
-  }, [pathname]);
-
-  const handleUpgrade = () => {
-    if (brokerAdmin) router.push('/broker/plans');
-    else if (fundingSource === 'brokerage') router.push('/profile');
-    else setUpgradeOpen(true);
-  };
+  const membership = useBrokerMembership();
+  const memberCompany = membership?.role === 'agent' ? membership.name : '';
 
   const menuItems = [
-    ...(brokerMember ? [{ id: 'broker', label: 'Brokerage', icon: Building2, href: '/broker' }] : []),
+    ...(membership?.can_manage ? [{ id: 'broker', label: 'Brokerage', icon: Building2, href: '/broker' }] : []),
     { id: "dashboard", label: "Dashboard", icon: LayoutDashboard, href: "/dashboard" },
     { id: "messages", label: "Messages", icon: MessageSquare, href: "/messages" },
     { id: "properties", label: "Manage Properties", icon: Building2, href: "/manage-properties" },
     { id: "shield", label: "Shield", icon: Shield, href: "/shield", badge: "BETA" },
-    { id: "contractors", label: "Contractors", icon: Lock, href: "/contractors", locked: true, lockedNote: "Available on Pro" },
+    { id: "contractors", label: "Contractors", icon: Wrench, href: "/contractors" },
   ];
 
   const getActiveId = () => {
@@ -73,7 +56,7 @@ export default function Sidebar({ onClose }: SidebarProps) {
     // The dashboard's "View all" pages.
     if (['/recent-alerts', '/requiring-action', '/top-appreciating-properties', '/upcoming-touchpoints'].some(p => pathname.startsWith(p))) return 'dashboard';
     if (pathname.startsWith('/messages')) return 'messages';
-    if (pathname.startsWith('/manage-properties') || pathname.startsWith('/add-properties')) return 'properties';
+    if (pathname.startsWith('/manage-properties') || pathname.startsWith('/properties') || pathname.startsWith('/add-properties')) return 'properties';
     if (pathname.startsWith('/shield')) return 'shield';
     if (pathname.startsWith('/contractors')) return 'contractors';
     if (pathname.startsWith('/profile')) return 'profile';
@@ -81,7 +64,7 @@ export default function Sidebar({ onClose }: SidebarProps) {
     return null;
   };
 
-  const activeItem = getActiveId();
+  const activeItem = inactive ? null : getActiveId();
 
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cancelClose = () => {
@@ -124,80 +107,41 @@ export default function Sidebar({ onClose }: SidebarProps) {
           {menuItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeItem === item.id;
-            const hintId = `nav-locked-${item.id}`;
-            const hintOpen = item.locked && lockedHint === item.id;
             return (
-              <div
+              <button
                 key={item.id}
-                onMouseEnter={item.locked ? () => setLockedHint(item.id) : undefined}
-                onMouseLeave={item.locked ? () => setLockedHint(current => current === item.id ? null : current) : undefined}
+                type="button"
+                aria-current={isActive ? 'page' : undefined}
+                onClick={() => { router.push(item.href); onClose?.(); }}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
+                  isActive ? "bg-white/10 text-[#E8730A]" : "text-gray-400 hover:text-white hover:bg-white/5"
+                }`}
               >
-                <button
-                  type="button"
-                  aria-disabled={item.locked ? true : undefined}
-                  aria-describedby={hintOpen ? hintId : undefined}
-                  aria-expanded={item.locked ? hintOpen : undefined}
-                  aria-current={isActive ? 'page' : undefined}
-                  onClick={() => {
-                    if (item.locked) {
-                      // Always show the note: hover (or a tap, which fires mouseenter first) has
-                      // usually opened it already, so toggling here would hide it again.
-                      setLockedHint(item.id);
-                      return;
-                    }
-                    router.push(item.href);
-                    onClose?.();
-                  }}
-                  onKeyDown={item.locked ? (e) => { if (e.key === 'Escape') setLockedHint(null); } : undefined}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
-                    isActive
-                      ? "bg-white/10 text-[#E8730A]"
-                      : item.locked
-                        ? "text-gray-400 cursor-not-allowed hover:bg-white/5"
-                        : "text-gray-400 hover:text-white hover:bg-white/5"
-                  }`}
-                >
-                  <Icon size={18} />
-                  <span className="flex-1 text-left">{item.label}</span>
-                  {item.badge && (
-                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-purple-600 text-white">
-                      {item.badge}
-                    </span>
-                  )}
-                  {item.locked && (
-                    <span className="text-[10px] font-semibold text-gray-400">PRO</span>
-                  )}
-                </button>
-                {hintOpen && (
-                  <div id={hintId} role="note" className="mx-1 mt-1 mb-2 rounded-lg border border-white/10 bg-[#2A2A2A] px-3 py-2.5 text-xs text-gray-300">
-                    <p>{item.lockedNote} — upgrade to unlock {item.label}.</p>
-                    <button
-                      type="button"
-                      onClick={() => { setLockedHint(null); handleUpgrade(); }}
-                      className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-[#E8730A] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#d1670a] transition-colors"
-                    >
-                      <Sparkles size={14} />
-                      {brokerAdmin ? 'Brokerage plans' : fundingSource === 'brokerage' ? 'Ask your brokerage' : 'Upgrade'}
-                    </button>
-                  </div>
+                <Icon size={18} />
+                <span className="flex-1 text-left">{item.label}</span>
+                {item.badge && (
+                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-purple-600 text-white">
+                    {item.badge}
+                  </span>
                 )}
-              </div>
+              </button>
             );
           })}
         </nav>
 
-        {fundingSource === 'brokerage' && <p className="mt-4 px-2 text-xs text-gray-400">Paid access provided by {brokerageName}. Ask your administrator to adjust your allocation.</p>}
-        {/* Upgrade CTA â€” routes to the full plans page */}
-        <div className="mt-8">
+        {/* Upgrade Plan, right under the links: opens the plans. Nothing to offer on the top plan. */}
+        {memberCompany ? <BrokerageMemberCard company={memberCompany} className="mt-[22px] border-white/15 bg-white/5 text-white" /> : (!isTopPlan || pathname === "/billing") && (
           <button
             type="button"
             onClick={handleUpgrade}
-            className="w-full flex items-center justify-center gap-2 rounded-xl px-4 py-3 bg-[#E8730A] hover:bg-[#d1670a] transition-colors text-sm font-semibold text-white"
+            aria-current={pathname === "/billing" ? "page" : undefined}
+            style={pathname === "/billing" ? { outline: "2px solid var(--primary)", outlineOffset: "3px" } : undefined}
+            className="mt-[22px] h-11 w-full flex items-center justify-center gap-2 rounded-xl px-4 bg-primary hover:bg-primary-strong transition-colors text-sm font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
           >
-            <Sparkles size={18} className="flex-shrink-0" />
-            {brokerAdmin ? 'Brokerage plans' : fundingSource === 'brokerage' ? 'Covered by brokerage' : 'Upgrade Plan'}
+            <Sparkles size={18} className="flex-shrink-0" aria-hidden="true" />
+            {upgradeLabel}
           </button>
-        </div>
+        )}
       </div>
 
       {/* Bottom Section - Profile card (hover or click to reveal menu) */}
@@ -300,7 +244,7 @@ export default function Sidebar({ onClose }: SidebarProps) {
         </div>
       </div>
 
-      <UpgradeModal open={upgradeOpen} onClose={() => setUpgradeOpen(false)} />
+      {upgradeModal}
     </div>
   );
 }

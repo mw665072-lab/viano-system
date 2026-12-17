@@ -15,6 +15,8 @@ import {
   type SystemResponse,
 } from "@/lib/api"
 import { formatDay, todayISO } from "@/lib/outreach-dates"
+import { systemLabel as systemTypeLabel } from "@/lib/dashboard-view"
+import { yearsLabel } from "@/lib/messages-view"
 
 const SECTION_HEADING =
   "flex items-center gap-2 mb-2 text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400"
@@ -54,11 +56,13 @@ const SCENARIO_LEAD: Record<string, string> = {
 }
 
 function systemLabel(system: SystemResponse): string {
-  const type = system.system_type
-    .split("_")
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(" ")
-  return system.name ? `${type} (${system.name})` : type
+  const type = systemTypeLabel(system.system_type)
+  const suffix = system.brand?.trim() || system.name?.trim()
+  const name = suffix && suffix.toLowerCase() !== type.toLowerCase() ? `${type} · ${suffix}` : type
+  const age = !system.age_unknown && system.current_age != null && Number.isFinite(system.current_age)
+    ? `${yearsLabel(system.current_age)} old`
+    : "Age unknown"
+  return `${name} · ${age}`
 }
 
 function inspectionLine(raw: Record<string, unknown>): string | null {
