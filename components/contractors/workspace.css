@@ -3,6 +3,8 @@
 }
 .contractors-grid {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   gap: 12px;
   align-items: start;
 }
@@ -18,6 +20,19 @@
   background: var(--chip-green);
   color: var(--chip-green-ink);
   border-color: var(--chip-green-ink);
+}
+.contractors-grid > [aria-label="Contractor results"] {
+  container-type: inline-size;
+}
+@container (min-width: 390px) {
+  .contractor-result {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .contractor-result .contractor-action {
+    grid-column: 3;
+    grid-row: 1 / 3;
+    align-self: center;
+  }
 }
 .contractors-mobile-actions {
   position: fixed;
@@ -37,15 +52,32 @@
   border: 1px solid var(--surface-border);
 }
 @media (min-width: 768px) {
-  .contractors-page { padding: 24px 32px 40px; }
-  .contractors-grid { gap: 20px; grid-template-columns: minmax(210px, 0.85fr) minmax(0, 1.5fr); }
+  .contractors-page { padding: 16px; }
+  .contractors-grid { gap: 12px; grid-template-columns: 360px minmax(0, 1fr); }
+  .contractors-grid [aria-label="Search by"] button { padding-inline: 8px; }
+  .contractors-grid [aria-label="Services"] button { padding: 4px 2px; gap: 2px; }
   .contractors-shortlist { grid-column: 1 / -1; }
   .contractors-mobile-actions { display: none; }
 }
 @media (min-width: 1200px) {
-  .contractors-grid { grid-template-columns: minmax(210px, 0.9fr) minmax(310px, 1.55fr) minmax(240px, 1fr); }
+  .contractors-page, .contractors-grid { height: 100%; }
+  .contractors-grid {
+    grid-template-columns: clamp(352px, 25vw, 396px) minmax(0, 1fr) clamp(256px, 22vw, 340px);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .contractors-grid > * {
+    min-height: 0;
+    max-height: 100%;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scroll-padding-bottom: 80px;
+  }
+  .contractors-grid > section, .contractors-grid > div > section { padding: 12px; }
+  .contractors-actions {
+    position: sticky;
+    bottom: 0;
+    padding-block: 8px;
+    background: var(--surface);
+  }
   .contractors-shortlist { grid-column: auto; }
-}
-@media (min-width: 1440px) {
-  .contractors-grid { grid-template-columns: minmax(240px, 290px) minmax(350px, 1fr) minmax(270px, 340px); }
 }

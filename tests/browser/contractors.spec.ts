@@ -32,7 +32,7 @@ const urls = [
 ]
 const address = '1 Main St, Tampa, FL 33602'
 
-async function setup(page: Page, { theme = 'light', denied = false, failShare = false, plan = 'core', legacy = false, clipboardSpy = true } = {}) {
+async function setup(page: Page, { theme = 'light', denied = false, failShare = false, plan = 'core', legacy = false, clipboardSpy = true, noLinkedClients = false } = {}) {
   const searches: Record<string, string | number>[] = []
   const shares: { search_id: string; client_id: string | null; place_ids: string[]; message: string }[] = []
   await page.addInitScript(({ theme, clipboardSpy }) => {
@@ -55,7 +55,16 @@ async function setup(page: Page, { theme = 'light', denied = false, failShare = 
       case '/api/auth/user/me': return send({ user_id: 'contractor-test', first_name: 'David', last_name: 'Citro', role: 'agent', capabilities: { paid: true, features: capabilities } })
       case '/api/brokerages/me': return send({ membership: null })
       case '/api/billing/status': return send({ plan, plan_name: plan, status: 'active', funding_source: plan === 'brokerage' ? 'brokerage' : 'individual', capabilities })
-      case '/api/celebrations': return send({
+      case '/api/property/my-properties': return send([
+        { property_id: 'home-1', client_name: 'Andy Hoffman', address: '1 Main St', city: 'Tampa', state: 'FL', zip_code: '33602', status: 'active' },
+        { property_id: 'home-2', client_name: 'Andy Hoffman', address: '2 Palm Ave', city: 'Tampa', state: 'FL', zip_code: '33602', status: 'active' },
+        { property_id: 'home-3', client_name: 'Robin Parker', address: '3 Bay Ave', city: 'Tampa', state: 'FL', zip_code: '33602', status: 'active' },
+        { property_id: 'home-4', client_name: 'Morgan Lee', address: '4 Main St', status: 'active' },
+        { property_id: 'home-5', client_name: 'Taylor Stone', address: '5 Main St', status: 'active' },
+        { property_id: 'draft-home', client_name: 'Draft Client', address: '4 Bay Ave', status: 'active', is_draft: true },
+        { property_id: 'old-home', client_name: 'Former Client', address: '5 Bay Ave', status: 'transferred' },
+      ])
+      case '/api/celebrations': return send(noLinkedClients ? { clients: [], properties: [] } : {
         clients: [{ client_id: 'client-1', name: 'Andy Hoffman' }],
         properties: [{ property_id: 'home-1', name: 'Andy Hoffman', address: '1 Main St', client_id: 'client-1' },
           { property_id: 'home-2', name: 'Andy Hoffman', address: '2 Palm Ave', client_id: 'client-1' }],
@@ -90,7 +99,7 @@ async function setup(page: Page, { theme = 'light', denied = false, failShare = 
 }
 
 async function searchClient(page: Page) {
-  await page.getByRole('button', { name: /Choose a client|Andy Hoffman Change/ }).click()
+  await page.getByRole('button', { name: 'Choose a client', exact: true }).click()
   await page.getByRole('dialog', { name: 'Search clients' }).getByRole('button', { name: /Andy Hoffman/ }).click()
   await page.getByRole('button', { name: 'Plumbing', exact: true }).click()
   // On phones the trade chip is an explicit search action.
@@ -98,6 +107,11 @@ async function searchClient(page: Page) {
   await expect(page.getByRole('region', { name: 'Contractor results' }).getByRole('alert')).toContainText('Choose the home')
   await page.getByRole('button', { name: 'Search near 1 Main St' }).click()
   await expect(page.getByRole('heading', { name: 'Top-rated plumbers near Tampa, FL' })).toBeVisible()
+  const homes = page.getByRole('group', { name: 'Choose a property' })
+  await expect(homes.getByRole('button', { name: '1 Main St' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(homes.getByRole('button', { name: '1 Main St' }).locator('svg')).toHaveCount(1)
+  await expect(homes.getByRole('button', { name: '2 Palm Ave' })).toBeVisible()
+  await expect(homes.getByRole('button', { name: '2 Palm Ave' }).locator('svg')).toHaveCount(0)
 }
 
 async function searchAddress(page: Page) {
@@ -115,7 +129,7 @@ const clipboard = (page: Page) => page.evaluate(() => {
 test('Core client search, property retry, rank and exact clipboard logging retry', async ({ page }) => {
   const { searches, shares } = await setup(page, { failShare: true })
   await page.goto('/contractors?client=client-1&trade=plumbing')
-  await expect(page.getByRole('button', { name: /Andy Hoffman Change/ })).toBeVisible()
+  await expect(page.getByRole('list', { name: 'Quick client choices' }).getByRole('button', { name: /Andy Hoffman/ })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('button', { name: 'Plumbing', exact: true })).toHaveAttribute('aria-pressed', 'true')
   expect(searches).toHaveLength(0)
   await expect(page.getByRole('button', { name: 'Contractors', exact: true })).toHaveAttribute('aria-current', 'page')
@@ -126,6 +140,9 @@ test('Core client search, property retry, rank and exact clipboard logging retry
   ])
   const shortlist = page.getByRole('list', { name: 'Selected contractors' })
   await expect(shortlist.getByRole('listitem')).toHaveCount(3)
+  const preview = page.getByRole('list', { name: 'Message entries' })
+  await expect(preview).not.toContainText('https://')
+  await expect(preview.getByRole('link', { name: 'Read Google reviews for Bay Plumbing' })).toHaveAttribute('href', urls[0])
   await expect(page.getByRole('link', { name: 'Google reviews' }).nth(1)).toHaveAttribute('href', urls[1])
   await page.getByRole('button', { name: 'Remove Palmetto Plumbing' }).click()
   await page.getByRole('button', { name: 'Add Main Street Plumbing' }).click()
@@ -149,6 +166,89 @@ test('Core client search, property retry, rank and exact clipboard logging retry
   expect(shares).toEqual([shares[0], shares[0]])
   expect(await clipboard(page)).toEqual(copy)
   expect(searches).toHaveLength(2)
+})
+
+test('shows the first three clients and lets you choose anyone from the picker', async ({ page }) => {
+  const { searches } = await setup(page)
+  await page.goto('/contractors')
+  const shortcuts = page.getByRole('list', { name: 'Quick client choices' })
+  await expect(shortcuts.getByRole('button')).toHaveText([/Andy Hoffman/, /Morgan Lee/, /Robin Parker/])
+  await shortcuts.getByRole('button', { name: /Morgan Lee/ }).click()
+  await expect(shortcuts.getByRole('button')).toHaveCount(3)
+  await expect(shortcuts.getByRole('button', { name: /Morgan Lee/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect(shortcuts.getByRole('button', { name: /Andy Hoffman/ })).toHaveAttribute('aria-pressed', 'false')
+  await page.getByRole('button', { name: 'Choose a client', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Search clients' }).getByRole('button', { name: /Taylor Stone/ }).click()
+  await expect(shortcuts.getByRole('button')).toHaveText([/Andy Hoffman/, /Morgan Lee/, /Robin Parker/, /Taylor Stone/])
+  await expect(shortcuts.getByRole('button', { name: /Taylor Stone/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect(shortcuts.getByRole('button', { name: /Morgan Lee/ })).toHaveAttribute('aria-pressed', 'false')
+  expect(searches).toHaveLength(0)
+})
+
+test('selected property keeps the others selectable and is marked by more than colour', async ({ page }) => {
+  const { searches } = await setup(page)
+  await page.goto('/contractors?client=client-1&trade=plumbing')
+  await page.getByRole('button', { name: 'Choose from 2 linked properties' }).click()
+  const homes = page.getByRole('group', { name: 'Choose a property' })
+  const [first, second] = [homes.getByRole('button', { name: '1 Main St' }), homes.getByRole('button', { name: '2 Palm Ave' })]
+  for (const [pick, other] of [[first, second], [second, first]]) {
+    await pick.click()
+    await expect(pick).toHaveAttribute('aria-pressed', 'true')
+    await expect(pick.locator('svg')).toHaveCount(1)
+    await expect(other).toHaveAttribute('aria-pressed', 'false')
+    await expect(other.locator('svg')).toHaveCount(0)
+    await expect(other).toBeEnabled()
+  }
+  expect(searches).toHaveLength(0)
+})
+
+test('Manage Properties clients can search and copy without a linked client record', async ({ page }) => {
+  const { searches, shares } = await setup(page, { noLinkedClients: true })
+  await page.goto('/contractors')
+  await page.getByRole('button', { name: 'Choose a client' }).click()
+  const picker = page.getByRole('dialog', { name: 'Search clients' })
+  await expect(picker.getByRole('button', { name: /Robin Parker.*3 Bay Ave/ })).toBeVisible()
+  await expect(picker.getByRole('button', { name: /Andy Hoffman/ })).toHaveCount(2)
+  await expect(picker.getByRole('button', { name: /Draft Client|Former Client/ })).toHaveCount(0)
+  await picker.getByRole('button', { name: /Robin Parker/ }).click()
+  await page.getByRole('button', { name: 'Plumbing', exact: true }).click()
+  await page.getByRole('button', { name: 'Search plumbers', exact: true }).click()
+  await page.getByRole('button', { name: 'Add Bay Plumbing' }).click()
+  await expect(page.getByRole('textbox', { name: 'Message to Robin' })).toHaveValue(/^Hi Robin,/)
+  await page.getByRole('button', { name: 'Copy message + list' }).click()
+  await expect(page.getByText('Share logged.', { exact: true })).toBeVisible()
+  expect(searches).toEqual([{ address: '3 Bay Ave, Tampa, FL 33602', trade: 'plumbing', radius_mi: 25 }])
+  expect(shares[0].client_id).toBeNull()
+  expect(shares[0].message).toContain(urls[0])
+})
+
+test('website checks update the open list and share without a second search', async ({ page }) => {
+  const { searches, shares } = await setup(page)
+  await page.route('**/api/contractors/search', async route => {
+    const body = route.request().postDataJSON()
+    searches.push(body)
+    await route.fulfill({ json: {
+      search_id: 'pending', client: null, location, trade, radius_mi: 25,
+      counts: { total: 2, free_estimates: 0, other: 2 }, pending_estimates: ['place-2'], auto_pick: [],
+      results: names.slice(0, 2).map((name, index) => ({
+        name, rank: index + 1, place_id: `place-${index + 1}`, gbp_url: urls[index],
+        rating: 4.7, review_count: 80, distance_mi: index + 1, city: 'Tampa', phone: '',
+        free_estimates: { value: false, source: null, checked_at: null }, licensed: null,
+      })),
+    } })
+  })
+  await page.route('**/api/contractors/estimates', route => route.fulfill({ json: {
+    search_id: 'updated', offers: { 'place-2': { value: true, source: 'website', checked_at: null } },
+  } }))
+  await page.goto('/contractors')
+  await searchAddress(page)
+  await expect(page.getByText('1 company advertises free estimates.')).toBeVisible()
+  await expect(page.getByRole('list', { name: 'Selected contractors' })).toContainText('Palmetto Plumbing')
+  await page.getByRole('button', { name: 'Copy message + list' }).click()
+  await expect(page.getByText('Share logged.', { exact: true })).toBeVisible()
+  expect(shares[0].search_id).toBe('updated')
+  expect(shares[0].message).toContain(urls[1])
+  expect(searches).toHaveLength(1)
 })
 
 test('address-only search leaves empty auto-pick empty and logs null client', async ({ page }) => {
@@ -192,6 +292,30 @@ for (const theme of ['light', 'dark']) {
     await searchClient(page)
     await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' })
     await page.screenshot({ path: testInfo.outputPath(`desktop-${theme}.png`) })
+    for (const width of [1655, 1366, 1200, 1024, 768, 360]) {
+      await page.setViewportSize({ width, height: 768 })
+      const main = page.locator('main')
+      const services = page.getByRole('group', { name: 'Services', exact: true })
+      const sizes = await services.getByRole('button').evaluateAll(cards =>
+        cards.map(card => [card.clientWidth, card.clientHeight]))
+      for (const [w, h] of sizes) {
+        expect(Math.abs(w - sizes[0][0])).toBeLessThanOrEqual(1)
+        expect(h).toBe(sizes[0][1])
+      }
+      if (width >= 768) {
+        expect(await services.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length)).toBe(3)
+      }
+      expect(await main.evaluate(el => el.scrollWidth - el.clientWidth), `width ${width}`).toBeLessThanOrEqual(1)
+      if (width >= 1200) {
+        expect(await main.evaluate(el => el.scrollHeight - el.clientHeight), `height at ${width}`).toBeLessThanOrEqual(1)
+        for (const panel of await page.locator('.contractors-grid > *').all()) {
+          expect(await panel.evaluate(el => el.scrollWidth - el.clientWidth), `panel at ${width}`).toBeLessThanOrEqual(1)
+        }
+        for (const action of await page.locator('.contractors-actions').all()) {
+          await expect(action).toBeInViewport({ ratio: 0.99 })
+        }
+      }
+    }
     await page.setViewportSize({ width: 390, height: 844 })
     await expect(page.getByRole('link', { name: '‹ Profile' })).toBeVisible()
     expect(await page.locator('main').evaluate(main => main.scrollWidth <= main.clientWidth)).toBe(true)

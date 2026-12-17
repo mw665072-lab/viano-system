@@ -1,4 +1,5 @@
-import { ApiError, apiRequest } from './api'
+import { ApiError, apiRequest, type PropertyResponse } from './api'
+import type { CelebrationOverview } from './celebrations'
 
 export interface ContractorTrade {
   key: string
@@ -39,7 +40,29 @@ export interface ContractorSearch {
   radius_mi: number
   counts: { total: number; free_estimates: number; other: number }
   auto_pick: string[]
+  pending_estimates?: string[]
   results: Contractor[]
+}
+
+interface EstimateUpdate {
+  search_id: string
+  offers: Record<string, Evidence>
+}
+
+export function updateEstimates(search: ContractorSearch, update: EstimateUpdate): ContractorSearch {
+  const rows = search.results.map(row => ({
+    ...row, free_estimates: update.offers[row.place_id] ?? row.free_estimates,
+  }))
+  const free = rows.filter(advertisesFreeEstimates)
+  const other = rows.filter(row => !advertisesFreeEstimates(row))
+  return {
+    ...search,
+    search_id: update.search_id,
+    pending_estimates: search.pending_estimates?.filter(id => !Object.hasOwn(update.offers, id)),
+    results: [...free, ...other].map((row, index) => ({ ...row, rank: index + 1 })),
+    counts: { total: rows.length, free_estimates: free.length, other: other.length },
+    auto_pick: free.slice(0, 3).map(row => row.place_id),
+  }
 }
 
 export interface ContractorShare {
@@ -52,7 +75,51 @@ export interface ContractorShare {
 export const SEARCH_RADIUS = 25
 export const SHORTLIST_LIMIT = 5
 
+export function contractorClients(properties: PropertyResponse[], linked?: CelebrationOverview) {
+  const links = new Map(linked?.properties.map(home => [home.property_id, home.client_id]))
+  const names = new Map(linked?.clients.map(client => [client.client_id, client.name]))
+  const choices = new Map<string, {
+    id: string
+    clientId: string | null
+    name: string
+    homes: PropertyResponse[]
+  }>()
+  for (const home of properties) {
+    if (home.is_draft || (home.status && home.status !== 'active')) continue
+    const clientId = links.get(home.property_id) ?? null
+    const name = home.client_name?.trim() || (clientId ? names.get(clientId)?.trim() : '')
+    if (!name) continue
+    const id = clientId ?? `property:${home.property_id}`
+    const choice = choices.get(id) ?? { id, clientId, name, homes: [] }
+    choice.homes.push(home)
+    choices.set(id, choice)
+  }
+  return Array.from(choices.values()).sort((a, b) => a.name.localeCompare(b.name))
+}
+
+export function contractorPropertyAddress(home: PropertyResponse) {
+  const street = home.address.trim()
+  if (!street) return ''
+  const parts = street.split(',').map(part => part.trim().toLowerCase())
+  const state = home.state?.trim()
+  const city = home.city?.trim()
+  const zip = home.zip_code?.trim()
+  const lastPart = parts.at(-1) ?? ''
+  const statePresent = state && (lastPart.startsWith(state.toLowerCase() + ' ') ||
+    lastPart === state.toLowerCase() || street.toLowerCase().endsWith(` ${state.toLowerCase()} ${zip}`))
+  const cityPresent = city && parts.some(part => part === city.toLowerCase() || part.startsWith(city.toLowerCase() + ' '))
+  if (zip && street.endsWith(zip) && statePresent) return street
+  return [
+    street,
+    city && !cityPresent && city,
+    [state && !statePresent && state, zip && !street.endsWith(zip) && zip].filter(Boolean).join(' '),
+  ].filter(Boolean).join(', ')
+}
+
 export const contractorAPI = {
+  estimates: (search: ContractorSearch) => apiRequest<EstimateUpdate>('/api/contractors/estimates', {
+    method: 'POST', body: JSON.stringify({ search_id: search.search_id, client_id: search.client?.id ?? null }),
+  }),
   trades: () => apiRequest<ContractorTrade[]>('/api/contractors/trades'),
   search: (location: SearchLocation, trade: string) => apiRequest<ContractorSearch>('/api/contractors/search', {
     method: 'POST',
@@ -65,11 +132,11 @@ export const contractorAPI = {
 
 export const advertisesFreeEstimates = (contractor: Contractor) => contractor.free_estimates.value === true
 
-export function contractorIntro(search: ContractorSearch, selected: Contractor[]) {
+export function contractorIntro(search: ContractorSearch, selected: Contractor[], firstName: string) {
   const count = selected.length
   const trade = count === 1 ? search.trade.label.toLowerCase() + ' company' : search.trade.plural
   const offers = selected.every(advertisesFreeEstimates) ? ' that advertise free estimates' : ''
-  return `Hi ${search.client?.first_name || 'there'}, here ${count === 1 ? 'is' : 'are'} ${count} highly rated ${trade} near ${search.location.street}${offers}. You can read homeowners’ reviews on each Google Business Profile. Let me know if you’d like help getting quotes.`
+  return `Hi ${firstName || 'there'}, here ${count === 1 ? 'is' : 'are'} ${count} highly rated ${trade} near ${search.location.street}${offers}. You can read homeowners’ reviews on each Google Business Profile. Let me know if you’d like help getting quotes.`
 }
 
 export function contractorEntry(contractor: Contractor, index: number) {

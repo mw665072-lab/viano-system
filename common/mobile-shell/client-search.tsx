@@ -62,7 +62,7 @@ export function ClientSearch({ open, onClose, picker }: { open: boolean; onClose
     [properties, query],
   )
 
-  const choices = picker?.choices?.filter(choice => `${choice.name} ${choice.address}`.toLowerCase().includes(query.trim().toLowerCase())).slice(0, MAX_RESULTS)
+  const choices = picker?.choices?.filter(choice => `${choice.name} ${choice.address}`.toLowerCase().includes(query.trim().toLowerCase()))
   const loadFailed = picker ? picker.error : failed
   const loading = picker ? picker.choices === undefined : properties === null
   const count = picker ? choices?.length : results.length
