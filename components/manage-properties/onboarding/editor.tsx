@@ -11,6 +11,7 @@ import { PlanLimitNotice } from '@/components/billing/plan-limit-notice'
 import { IdentityFields, ImprovementFields, SystemFields, Section, Field, Badge, actionClass, primaryClass, selectClass } from './fields'
 import { InterestFields } from './interests'
 import { JobStatus } from './jobs'
+import { OnboardingProgress } from './shell'
 import { PendingReplacements } from './replacements'
 
 function errorText(error: unknown): string {
@@ -226,8 +227,9 @@ function DraftEditor({ initial }: { initial: DraftReview }) {
     }
     const blocked = busy || !!conflict || needsReload
     const status = busy ? 'Saving…' : dirty ? 'Unsaved changes' : review.is_draft ? 'All changes saved' : 'Property confirmed'
-    return <div className="min-h-full bg-[#F8F9FB] dark:bg-[#0f0f0f] flex flex-col">
-        <div className="flex-1 w-full p-4 sm:p-6 md:pt-8 md:px-[56px] space-y-5 pb-8">
+    return <div className="onboarding-editor flex flex-col">
+        <div className="onboarding-editor-content flex-1 space-y-5">
+            <OnboardingProgress step={review.is_draft ? 2 : 3} />
             <div className="flex flex-wrap items-start lg:items-center justify-between gap-3">
                 <div className="min-w-0">
                     {/* On desktop the shared page header shows the back arrow and title, so only the status line stays visible. */}
@@ -278,7 +280,21 @@ function DraftEditor({ initial }: { initial: DraftReview }) {
             </fieldset>
             {review.system_preview.length > 0 && <Section title="Saved system preview" description="This reflects saved facts. Save your latest edits to update the preview."><div className="space-y-2">{review.system_preview.map(system => <p key={system.system_key} className="text-sm">{label(system.system_type)} {system.name} · {system.current_age == null ? 'Age unknown' : `Approximately ${Math.round(system.current_age * 10) / 10} years old`}{system.age_anchor_precision === 'year' ? ' · Based on installation year' : ''}</p>)}</div></Section>}
         </div>
-        <div className="sticky bottom-0 z-20 border-t border-gray-200 dark:border-white/10 bg-white/95 dark:bg-[#1a1a1a]/95 backdrop-blur px-4 sm:px-6 md:px-[56px] py-3 sm:py-4">
+        {review.is_draft && review.jobs.some(job => job.kind === 'extraction' && job.status === 'failed') && <div className="onboarding-editor-content !pt-0">
+            <div role="alert" className="onboarding-error">
+                <p>We couldn&apos;t read this report. Try another PDF, or enter the details manually.</p>
+                <div className="flex flex-wrap gap-4 mt-3">
+                    {review.jobs.filter(job => job.kind === 'extraction' && job.status === 'failed' && job.retryable).map(job => <button key={job.job_id} type="button" disabled={blocked} aria-disabled={blocked} onClick={() => void retry(job.job_id)}>Try again</button>)}
+                    <button type="button" disabled={blocked} aria-disabled={blocked} onClick={() => {
+                        const query = new URLSearchParams(window.location.search)
+                        query.set('method', 'manual')
+                        router.replace(`?${query}`, { scroll: false })
+                        document.querySelector<HTMLInputElement>('.onboarding-editor-content input:not([type=checkbox]):not([type=file])')?.focus()
+                    }}>Enter manually</button>
+                </div>
+            </div>
+        </div>}
+        <div className="onboarding-editor-footer">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 <p className="hidden lg:flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400"><Lock className="w-4 h-4 flex-shrink-0" />Interests drive outreach suggestions only. They never affect listings or pricing.</p>
                 <span role="status" className="text-sm text-gray-500 dark:text-gray-400 lg:sr-only">{status}</span>

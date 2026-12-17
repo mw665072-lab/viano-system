@@ -100,11 +100,11 @@ export function PermitNotices({ propertyId, systems, onOpenHistory }: PermitNoti
                     <div
                         key={notice.verification_id}
                         role="status"
-                        className="flex flex-col sm:flex-row sm:items-center gap-3 rounded-xl border border-teal-200 dark:border-teal-500/30 bg-teal-50 dark:bg-teal-500/10 p-3.5"
+                        className="flex flex-col sm:flex-row sm:items-center gap-3 rounded-xl border border-chip-green-ink bg-chip-green p-3.5"
                     >
                         <div className="flex items-start gap-3 flex-1 min-w-0">
-                            <BadgeCheck className="w-5 h-5 text-teal-600 dark:text-teal-300 flex-shrink-0 mt-0.5" />
-                            <p className="text-sm text-[#0C1D38] dark:text-gray-100">
+                            <BadgeCheck className="w-5 h-5 text-chip-green-ink flex-shrink-0 mt-0.5" />
+                            <p className="text-sm text-ink ">
                                 Viano updated the <span className="font-semibold">{systemName(system)}</span> from permit
                                 {permit}: replaced{completed ? ` ${completed}` : ""}. Its alerts were rescheduled.
                             </p>
@@ -114,7 +114,7 @@ export function PermitNotices({ propertyId, systems, onOpenHistory }: PermitNoti
                                 <button
                                     type="button"
                                     onClick={() => onOpenHistory(system)}
-                                    className="inline-flex items-center gap-1.5 min-h-10 px-3 text-xs font-semibold rounded-lg border border-gray-200 dark:border-white/10 text-gray-700 dark:text-gray-200 bg-white dark:bg-[#1a1a1a] hover:bg-gray-50 dark:hover:bg-white/5 transition-colors"
+                                    className="inline-flex items-center gap-1.5 min-h-10 px-3 text-xs font-semibold rounded-lg border border-control-border text-ink-body bg-surface hover:bg-note transition-colors"
                                 >
                                     <History className="w-3.5 h-3.5" />
                                     Review or undo
@@ -124,7 +124,7 @@ export function PermitNotices({ propertyId, systems, onOpenHistory }: PermitNoti
                                 type="button"
                                 onClick={() => handleAcknowledge(notice)}
                                 disabled={busyId === notice.verification_id}
-                                className="inline-flex items-center gap-1.5 min-h-10 px-4 text-xs font-semibold rounded-lg bg-[#E8730A] text-white hover:bg-[#d06608] transition-colors disabled:opacity-60"
+                                className="inline-flex items-center gap-1.5 min-h-10 px-4 text-xs font-semibold rounded-lg bg-primary text-primary-foreground hover:bg-primary-strong transition-colors disabled:opacity-60"
                             >
                                 {busyId === notice.verification_id && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                                 OK
@@ -134,7 +134,7 @@ export function PermitNotices({ propertyId, systems, onOpenHistory }: PermitNoti
                 )
             })}
             {error && (
-                <p className="text-xs text-red-600 dark:text-red-400" role="alert">
+                <p className="text-xs text-chip-red-ink " role="alert">
                     {error}
                 </p>
             )}

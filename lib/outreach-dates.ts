@@ -124,6 +124,47 @@ export async function copyFromServer(getText: () => Promise<string>): Promise<st
     return text;
 }
 
+/** A PNG of `blob` (the clipboard only takes PNG images). */
+async function asPng(blob: Blob): Promise<Blob> {
+    if (blob.type === 'image/png') return blob;
+    const bitmap = await createImageBitmap(blob);
+    const canvas = document.createElement('canvas');
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    canvas.getContext('2d')?.drawImage(bitmap, 0, 0);
+    return new Promise((resolve, reject) => canvas.toBlob(png => (png ? resolve(png) : reject(new Error('No PNG'))), 'image/png'));
+}
+
+/**
+ * Like copyFromServer, and also puts the image at `imageUrl` on the clipboard when the browser
+ * allows it. Call it directly from the tap, like copyFromServer. `image` says whether the image was
+ * copied; when it wasn't, only the text was (offer a download for the image).
+ */
+export async function copyFromServerWithImage(getText: () => Promise<string>, imageUrl: string): Promise<{ text: string; image: boolean }> {
+    const textPromise = getText();
+    textPromise.catch(() => {});
+
+    const clipboard = getClipboard();
+    const canWriteImage = !!clipboard?.write && typeof ClipboardItem !== 'undefined'
+        && (typeof ClipboardItem.supports !== 'function' || ClipboardItem.supports('image/png'));
+    if (canWriteImage) {
+        const image = fetch(imageUrl, { mode: 'cors' })
+            .then(r => (r.ok ? r.blob() : Promise.reject(new Error(`Image ${r.status}`))))
+            .then(asPng);
+        image.catch(() => {});
+        const text = textPromise.then(t => new Blob([t], { type: 'text/plain' }));
+        text.catch(() => {});
+        try {
+            await clipboard!.write([new ClipboardItem({ 'text/plain': text, 'image/png': image })]);
+            return { text: await textPromise, image: true };
+        } catch {
+            // The request failed (its error comes from copyFromServer below), or the image couldn't be
+            // read or written: copy the text alone.
+        }
+    }
+    return { text: await copyFromServer(() => textPromise), image: false };
+}
+
 /** Copy text that's already on the page. Rejects with ClipboardUnavailableError when blocked. */
 export async function copyText(text: string): Promise<void> {
     const clipboard = getClipboard();

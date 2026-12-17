@@ -1,323 +1,105 @@
 "use client"
-import {
-  deniedCapability,
-  FeatureAccessNotice,
-  isAccessDenied,
-  LockedFeatureNotice,
-  shouldRequestPaidData,
-  useCapabilities,
-  useFeatureAccess,
-} from "@/components/billing/capabilities"
 
-import React, { useState } from "react"
-import { TrendingUp } from "lucide-react"
-import Image from "next/image"
-import type { PropertyOpportunitiesResponse, PropertyOpportunityItem } from "@/lib/api"
+import { useState } from "react"
+import Link from "next/link"
+import { ArrowDown, ArrowUp, LockKeyhole, MessageSquare } from "lucide-react"
+import { isAccessDenied, shouldRequestPaidData, useCapabilities, useFeatureAccess } from "@/components/billing/capabilities"
+import { UpgradeModal } from "@/components/billing/upgrade-modal"
 import { errorMessage, useOpportunities } from "@/lib/dashboard-data"
-import type { SharedRequest } from "@/lib/shared-request"
-import { Skeleton } from "@/components/ui/skeleton"
+import { appreciationRows, formatGain, gainPercentage, purchaseDate } from "@/lib/appreciation-view"
+import type { PropertyOpportunityItem } from "@/lib/api"
+import "./appreciation.css"
 
-const ITEMS_PER_PAGE = 15
+const PAGE_SIZE = 10
+const FOOTNOTE = "Estimated gain since purchase. Estimates refresh when a property's home value is updated."
+
+function Loading() {
+  return <div className="appreciation-loading" role="status" aria-label="Loading top appreciating properties" aria-busy="true">
+    <div className="appreciation-summary">{[0, 1].map(i => <div className="appreciation-tile" key={i}><div className="appreciation-skeleton" /><div className="appreciation-skeleton appreciation-skeleton-value" /></div>)}</div>
+    <div className="appreciation-card">{[0, 1, 2].map(i => <div className="appreciation-skeleton-row" key={i}><div className="appreciation-skeleton" /><div className="appreciation-skeleton" /></div>)}</div>
+  </div>
+}
+
+function ViewProperty({ property }: { property: PropertyOpportunityItem }) {
+  return <Link className="appreciation-button" href={`/properties?id=${encodeURIComponent(property.property_id)}`} aria-label={`View property: ${property.address || property.property_name}`}>View property</Link>
+}
 
 export default function TopAppreciatingPropertiesPage() {
   const access = useFeatureAccess("property_valuation")
   const { refresh: refreshAccess } = useCapabilities()
-  // Started alongside the access check, not after it.
   const request = useOpportunities(shouldRequestPaidData(access))
+  const [upgradeOpen, setUpgradeOpen] = useState(false)
+  const [shown, setShown] = useState(PAGE_SIZE)
+  const [sort, setSort] = useState<"gain" | "bought">("gain")
+  const [ascending, setAscending] = useState(false)
+  const locked = access === "locked" || isAccessDenied(request.error)
+  const failed = access === "unavailable" || Boolean(request.error)
+  const loading = !locked && !failed && (access === "unknown" || request.isLoading)
+  const properties = request.data?.properties ?? []
+  const gaining = properties.filter(p => Number.isFinite(p.appreciation_amount) && p.appreciation_amount > 0)
+  const total = gaining.reduce((sum, p) => sum + p.appreciation_amount, 0)
+  const ranked = appreciationRows(properties)
+  const ranks = new Map(ranked.map((p, i) => [p.property_id, i + 1]))
+  const rows = appreciationRows(properties, sort, ascending)
+  const visible = rows.slice(0, shown)
+  const more = Math.min(PAGE_SIZE, Math.max(0, rows.length - shown))
 
-  if (access === "locked" || access === "unavailable") return <FeatureAccessNotice feature="property_valuation" />
-  if (isAccessDenied(request.error)) {
-    return (
-      <LockedFeatureNotice
-        capability={deniedCapability("property_valuation", request.error)}
-        onPlanChanged={() => { refreshAccess(); void request.refresh() }}
-      />
-    )
+  function changeSort(next: "gain" | "bought") {
+    setAscending(next === sort ? !ascending : false)
+    setSort(next)
   }
-  // While access is unknown (first visit only) the page shows the same skeleton as loading data.
-  return <TopAppreciatingPropertiesPageContent request={request} accessPending={access === "unknown"} />
-}
-
-function TopAppreciatingPropertiesPageContent({
-  request,
-  accessPending,
-}: {
-  request: SharedRequest<PropertyOpportunitiesResponse>
-  accessPending: boolean
-}) {
-  const properties: PropertyOpportunityItem[] = request.data?.properties ?? []
-  const isLoading = accessPending || request.isLoading
-  const error = request.error ? errorMessage(request.error) : null
-  const fetchData = () => { void request.refresh() }
-  const [currentPage, setCurrentPage] = useState(1)
-
-  const totalPages = Math.ceil(properties.length / ITEMS_PER_PAGE)
-  const startIndex = (currentPage - 1) * ITEMS_PER_PAGE
-  const displayItems = properties.slice(startIndex, startIndex + ITEMS_PER_PAGE)
-
-  const goToPage = (page: number) => {
-    if (page >= 1 && page <= totalPages) {
-      setCurrentPage(page)
-    }
+  function retry() {
+    if (access === "unavailable") refreshAccess()
+    else void request.refresh().catch(() => {})
   }
+  const SortIcon = ascending ? ArrowUp : ArrowDown
 
-  return (
-    <div className="w-full" aria-busy={isLoading}>
-      {isLoading && <span role="status" className="sr-only">Loading top appreciating properties</span>}
-      {/* Single clean title with count badge */}
-      <div className="flex items-center gap-3 mb-6">
-        <h2
-          className="text-xl md:text-2xl font-bold text-[#0C1D38] dark:text-white lg:sr-only"
-          style={{ fontFamily: "Manrope, sans-serif" }}
-        >
-          Top Appreciating Properties
-        </h2>
-        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-gray-100 dark:bg-white/10 text-gray-600 dark:text-gray-300">
-          {isLoading ? "…" : `${properties.length} ${properties.length === 1 ? "property" : "properties"}`}
-        </span>
+  return <div className="appreciation-page">
+    {locked ? <div className="appreciation-card appreciation-state" role="status">
+      <span className="appreciation-lock"><LockKeyhole size={24} aria-hidden /></span>
+      <h2>Top appreciating is available on a paid plan.</h2>
+      <button className="appreciation-button appreciation-primary" onClick={() => setUpgradeOpen(true)}>Upgrade plan</button>
+    </div> : loading ? <Loading /> : failed ? <div className="appreciation-card appreciation-state" role="alert">
+      <h2>Couldn&apos;t load top appreciating properties.</h2>
+      <p>{access === "unavailable" ? "Feature access could not be checked." : errorMessage(request.error)}</p>
+      <button className="appreciation-button" onClick={retry}>Retry</button>
+    </div> : !gaining.length ? <div className="appreciation-card appreciation-state">
+      <h2>No value gains to share yet.</h2><p>Gains appear here once home values update.</p>
+      <Link className="appreciation-button" href="/dashboard">Back to dashboard</Link>
+    </div> : <>
+      <div className="appreciation-summary">
+        <div className="appreciation-tile"><h2><span className="appreciation-desktop">Properties gaining value</span><span className="appreciation-mobile">Gaining value</span></h2><p>{gaining.length}</p></div>
+        <div className="appreciation-tile"><h2><span className="appreciation-desktop">Total estimated gain</span><span className="appreciation-mobile">Total gain</span></h2><p className="appreciation-gain">{formatGain(total)}</p></div>
+        <div className="appreciation-tip"><MessageSquare size={22} aria-hidden /><p>A value update is an easy, welcome reason to get in touch.</p></div>
       </div>
-
-      {/* Loading — Desktop */}
-      {isLoading && (
-        <div className="hidden md:flex md:flex-col">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <div
-              key={i}
-              className={`grid grid-cols-[52px_52px_1fr_1fr_20px] items-center gap-4 py-[10px] ${
-                i < 5 ? "border-b border-gray-100 dark:border-white/10" : ""
-              }`}
-            >
-              {/* Rank Badge */}
-              <div className="w-[52px] flex items-center justify-center">
-                <Skeleton className="w-8 h-8 rounded-full flex-shrink-0" />
-              </div>
-
-              {/* Property Image */}
-              <Skeleton className="w-[52px] h-[52px] flex-shrink-0 rounded-xl" />
-
-              {/* Address + Location */}
-              <div className="min-w-0 space-y-1.5">
-                <Skeleton className="h-3.5 w-[170px] max-w-full" />
-                <Skeleton className="h-3 w-[120px] max-w-full" />
-              </div>
-
-              {/* Estimated Gain */}
-              <div className="min-w-0 flex flex-col items-end gap-1.5">
-                <Skeleton className="h-3.5 w-[80px]" />
-                <Skeleton className="h-2.5 w-[50px]" />
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Loading — Mobile */}
-      {isLoading && (
-        <div className="md:hidden space-y-3">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <div key={i} className="p-4 rounded-2xl border border-gray-100 dark:border-white/10 bg-white dark:bg-[#1a1a1a]">
-              <div className="flex items-center gap-3">
-                <Skeleton className="w-8 h-8 rounded-full flex-shrink-0" />
-                <Skeleton className="w-12 h-12 rounded-lg flex-shrink-0" />
-                <div className="flex-1 min-w-0 space-y-1.5">
-                  <Skeleton className="h-3.5 w-2/3" />
-                  <Skeleton className="h-3 w-1/2" />
-                </div>
-              </div>
-              <div className="mt-3 pt-3 border-t border-gray-100 dark:border-white/10 flex items-center justify-between">
-                <Skeleton className="h-3 w-[60px]" />
-                <Skeleton className="h-4 w-[80px]" />
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Error */}
-      {!isLoading && error && (
-        <div className="py-8 text-center">
-          <p className="text-sm text-red-500">{error}</p>
-          <button
-            onClick={fetchData}
-            className="mt-2 text-sm text-orange-500 hover:text-orange-600 font-medium"
-          >
-            Retry
-          </button>
-        </div>
-      )}
-
-      {/* Empty */}
-      {!isLoading && !error && properties.length === 0 && (
-        <div className="py-8 text-center">
-          <p className="text-sm text-gray-400 dark:text-gray-400">No appreciating properties found</p>
-        </div>
-      )}
-
-      {/* Full-width list */}
-      {!isLoading && !error && displayItems.length > 0 && (
-        <>
-          {/* Desktop grid */}
-          <div className="hidden md:flex md:flex-col">
-            {displayItems.map((property, index) => (
-              <div
-                key={property.property_id}
-                className={`group grid grid-cols-[52px_52px_1fr_1fr_20px] items-center gap-4 py-[10px] ${
-                  index < displayItems.length - 1 ? "border-b border-gray-100 dark:border-white/10" : ""
-                } hover:bg-emerald-50/60 dark:hover:bg-white/5 transition-colors`}
-              >
-                {/* Rank Badge */}
-                <div className="w-[52px] flex items-center justify-center">
-                  <div className="w-8 h-8 rounded-full bg-emerald-500 flex items-center justify-center flex-shrink-0">
-                    <span
-                      className="text-sm font-bold text-white"
-                      style={{ fontFamily: "Manrope, sans-serif" }}
-                    >
-                      {startIndex + index + 1}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Property Image */}
-                <div className="relative w-[52px] h-[52px] flex-shrink-0 rounded-xl overflow-hidden bg-gray-200 dark:bg-white/10">
-                  <Image
-                    src="/property-default-v2.png"
-                    alt={property.address}
-                    fill
-                    sizes="56px"
-                    className="object-cover"
-                  />
-                </div>
-
-                {/* Address + Location + Bought Date */}
-                <div className="min-w-0">
-                  <h3
-                    className="text-sm font-bold text-[#0C1D38] dark:text-white truncate"
-                    style={{ fontFamily: "Manrope, sans-serif" }}
-                  >
-                    {property.address}
-                  </h3>
-                  <p
-                    className="text-xs text-gray-400 mt-0.5 truncate"
-                    style={{ fontFamily: "Manrope, sans-serif" }}
-                  >
-                    {property.location} · Bought {property.last_sale_date}
-                  </p>
-                </div>
-
-                {/* Estimated Gain */}
-                <div className="min-w-0 text-right">
-                  <p
-                    className="text-sm font-bold text-emerald-600 truncate"
-                    style={{ fontFamily: "Manrope, sans-serif" }}
-                  >
-                    +{property.formatted_gain}
-                  </p>
-                  <p
-                    className="text-[10px] uppercase text-gray-400 tracking-wide mt-0.5"
-                    style={{ fontFamily: "Manrope, sans-serif" }}
-                  >
-                    Est. Gain
-                  </p>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {/* Mobile cards */}
-          <div className="md:hidden space-y-3">
-            {displayItems.map((property, index) => (
-              <div
-                key={property.property_id}
-                className="p-4 rounded-2xl border border-gray-100 dark:border-white/10 bg-white dark:bg-[#1a1a1a]"
-              >
-                {/* Top row: rank + image + address */}
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-full bg-emerald-500 flex items-center justify-center flex-shrink-0">
-                    <span
-                      className="text-sm font-bold text-white"
-                      style={{ fontFamily: "Manrope, sans-serif" }}
-                    >
-                      {startIndex + index + 1}
-                    </span>
-                  </div>
-                  <div className="relative w-12 h-12 flex-shrink-0 rounded-lg overflow-hidden bg-gray-200 dark:bg-white/10">
-                    <Image
-                      src="/property-default-v2.png"
-                      alt={property.address}
-                      fill
-                      sizes="56px"
-                      className="object-cover"
-                    />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <h3
-                      className="text-sm font-bold text-[#0C1D38] dark:text-white truncate"
-                      style={{ fontFamily: "Manrope, sans-serif" }}
-                    >
-                      {property.address}
-                    </h3>
-                    <p
-                      className="text-xs text-gray-400 mt-0.5 truncate"
-                      style={{ fontFamily: "Manrope, sans-serif" }}
-                    >
-                      {property.location} · Bought {property.last_sale_date}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Estimated gain */}
-                <div className="mt-3 pt-3 border-t border-gray-100 dark:border-white/10 flex items-center justify-between">
-                  <span
-                    className="text-[11px] uppercase text-gray-400 tracking-wide"
-                    style={{ fontFamily: "Manrope, sans-serif" }}
-                  >
-                    Est. Gain
-                  </span>
-                  <span
-                    className="text-base font-bold text-emerald-600 dark:text-emerald-400"
-                    style={{ fontFamily: "Manrope, sans-serif" }}
-                  >
-                    +{property.formatted_gain}
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {/* Pagination */}
-          {totalPages > 1 && (
-            <div className="flex items-center justify-center gap-2 mt-6 pt-4 border-t border-gray-100 dark:border-white/10">
-              <button
-                onClick={() => goToPage(currentPage - 1)}
-                disabled={currentPage === 1}
-                className="px-3 py-1.5 text-sm font-medium rounded-lg border border-gray-200 dark:border-white/10 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-              >
-                Previous
-              </button>
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
-                <button
-                  key={page}
-                  onClick={() => goToPage(page)}
-                  className={`w-8 h-8 text-sm font-medium rounded-lg transition-colors ${
-                    page === currentPage
-                      ? "bg-emerald-500 text-white"
-                      : "border border-gray-200 dark:border-white/10 hover:bg-gray-50 dark:hover:bg-white/5 text-gray-600 dark:text-gray-300"
-                  }`}
-                >
-                  {page}
-                </button>
-              ))}
-              <button
-                onClick={() => goToPage(currentPage + 1)}
-                disabled={currentPage === totalPages}
-                className="px-3 py-1.5 text-sm font-medium rounded-lg border border-gray-200 dark:border-white/10 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-              >
-                Next
-              </button>
-            </div>
-          )}
-        </>
-      )}
-    </div>
-  )
+      <div className="appreciation-card appreciation-table-card appreciation-desktop">
+        <table>
+          <caption className="sr-only">Properties ranked by estimated gain since purchase</caption>
+          <thead><tr><th scope="col">#</th><th scope="col">Property</th><th scope="col">Owner</th>
+            <th scope="col" aria-sort={sort === "bought" ? ascending ? "ascending" : "descending" : "none"}><button onClick={() => changeSort("bought")}>Bought {sort === "bought" && <SortIcon size={14} aria-hidden />}</button></th>
+            <th scope="col" className="appreciation-numeric" aria-sort={sort === "gain" ? ascending ? "ascending" : "descending" : "none"}><button onClick={() => changeSort("gain")}>Est. gain {sort === "gain" && <SortIcon size={14} aria-hidden />}</button></th>
+            <th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+          <tbody>{visible.map(property => <tr key={property.property_id}>
+            <td><span className="appreciation-rank" aria-label={`Rank ${ranks.get(property.property_id)}`}>{ranks.get(property.property_id)}</span></td>
+            <td className="appreciation-address"><strong>{property.address || property.property_name}</strong>{property.location && <p>{property.location}</p>}</td>
+            <td className="appreciation-owner">{property.client_name}</td>
+            <td className="appreciation-date">{purchaseDate(property.last_sale_date)}</td>
+            <td className="appreciation-numeric"><strong className={`appreciation-amount ${property.appreciation_amount < 0 ? "appreciation-loss" : "appreciation-gain"}`}>{formatGain(property.appreciation_amount)}</strong>{gainPercentage(property.appreciation_percentage) && <p className="appreciation-percent">{gainPercentage(property.appreciation_percentage)}</p>}</td>
+            <td className="appreciation-actions"><ViewProperty property={property} /></td>
+          </tr>)}</tbody>
+        </table>
+        <p className="appreciation-footnote">{FOOTNOTE}</p>
+      </div>
+      <div className="appreciation-mobile">
+        <ol className="appreciation-card appreciation-mobile-list" aria-label="Properties ranked by estimated gain">{visible.map(property => <li key={property.property_id}>
+          <div className="appreciation-mobile-line"><span className="appreciation-rank" aria-label={`Rank ${ranks.get(property.property_id)}`}>{ranks.get(property.property_id)}</span><h2 title={property.address || property.property_name}>{property.address || property.property_name}</h2><strong className={property.appreciation_amount < 0 ? "appreciation-loss" : "appreciation-gain"}>{formatGain(property.appreciation_amount)}</strong></div>
+          <p className="appreciation-mobile-meta">{[property.client_name, property.location, purchaseDate(property.last_sale_date, true) ? `Bought ${purchaseDate(property.last_sale_date, true)}` : null].filter(Boolean).join(" · ")}</p>
+          <div className="appreciation-mobile-actions"><ViewProperty property={property} /></div>
+        </li>)}</ol>
+        <p className="appreciation-footnote">{FOOTNOTE}</p>
+      </div>
+      {more > 0 && <button className="appreciation-button appreciation-more" onClick={() => setShown(value => value + PAGE_SIZE)}>Show {more} more</button>}
+    </>}
+    {upgradeOpen && <UpgradeModal open={upgradeOpen} onClose={() => setUpgradeOpen(false)} onChanged={() => { setUpgradeOpen(false); refreshAccess() }} />}
+  </div>
 }

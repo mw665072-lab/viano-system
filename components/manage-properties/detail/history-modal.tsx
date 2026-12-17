@@ -91,24 +91,23 @@ export function HistoryModal({ propertyId, system, onClose, onUndoSuccess }: His
     }
 
     return (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-            <div className="bg-white dark:bg-[#1a1a1a] dark:border dark:border-white/10 rounded-2xl shadow-xl max-w-lg w-full max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 bg-foreground/50 flex items-center justify-center z-50 p-4">
+            <div className="bg-surface dark:border rounded-2xl shadow-xl max-w-lg w-full max-h-[90vh] overflow-y-auto">
                 {/* Header */}
-                <div className="p-6 border-b border-gray-100 dark:border-white/10 flex items-center justify-between sticky top-0 bg-white dark:bg-[#1a1a1a] rounded-t-2xl">
+                <div className="p-6 border-b border-surface-border flex items-center justify-between sticky top-0 bg-surface rounded-t-2xl">
                     <div className="flex items-center gap-3">
                         <div className="w-10 h-10 bg-gradient-to-br from-amber-500 to-orange-500 rounded-xl flex items-center justify-center shadow-md shadow-amber-100">
-                            <History className="w-5 h-5 text-white" />
+                            <History className="w-5 h-5 text-primary-foreground" />
                         </div>
                         <div>
-                            <h2 className="text-lg font-bold text-[#0C1D38] dark:text-white">Replacement History</h2>
-                            <p className="text-xs text-[#64748B] dark:text-gray-400 font-medium">
+                            <h2 className="text-lg font-bold text-ink ">Replacement History</h2>
+                            <p className="text-xs text-ink-muted font-medium">
                                 {formattedSystemType}{system.brand ? ` — ${system.brand}` : ''}
                             </p>
                         </div>
                     </div>
-                    <button
-                        onClick={onClose}
-                        className="text-gray-400 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+                    <button aria-label="Close" onClick={onClose}
+                        className="text-ink-muted hover:text-ink-body transition-colors"
                     >
                         <X className="h-6 w-6" />
                     </button>
@@ -123,7 +122,7 @@ export function HistoryModal({ propertyId, system, onClose, onUndoSuccess }: His
                                     {/* Timeline dot */}
                                     <Skeleton className="absolute left-0 top-1 w-6 h-6 rounded-full" />
                                     {/* Event card */}
-                                    <div className="bg-gray-50 dark:bg-white/5 rounded-xl border border-gray-100 dark:border-white/10 p-4 space-y-3">
+                                    <div className="bg-note rounded-xl border border-surface-border p-4 space-y-3">
                                         <div className="flex items-center justify-between">
                                             <Skeleton className="h-5 w-20 rounded-lg" />
                                             <Skeleton className="h-3 w-16" />
@@ -134,16 +133,16 @@ export function HistoryModal({ propertyId, system, onClose, onUndoSuccess }: His
                             ))}
                         </div>
                     ) : error ? (
-                        <div className="bg-red-50 dark:bg-red-500/15 border border-red-200 dark:border-red-500/30 rounded-xl p-4 text-sm text-red-700 dark:text-red-400">
+                        <div className="bg-chip-red border border-chip-red-ink rounded-xl p-4 text-sm text-chip-red-ink">
                             {error}
                         </div>
                     ) : history.length === 0 ? (
                         <div className="text-center py-12">
-                            <div className="w-16 h-16 bg-gray-100 dark:bg-white/10 rounded-full flex items-center justify-center mx-auto mb-4">
-                                <Clock className="w-8 h-8 text-gray-400 dark:text-gray-400" />
+                            <div className="w-16 h-16 bg-note rounded-full flex items-center justify-center mx-auto mb-4">
+                                <Clock className="w-8 h-8 text-ink-muted " />
                             </div>
-                            <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-1">No replacement history</h3>
-                            <p className="text-xs text-gray-500 dark:text-gray-400">This system has not been replaced yet.</p>
+                            <h3 className="text-sm font-semibold text-ink mb-1">No replacement history</h3>
+                            <p className="text-xs text-ink-muted">This system has not been replaced yet.</p>
                         </div>
                     ) : (
                         <div className="space-y-4">
@@ -154,61 +153,61 @@ export function HistoryModal({ propertyId, system, onClose, onUndoSuccess }: His
                                 >
                                     {/* Timeline line */}
                                     {index < history.length - 1 && (
-                                        <div className="absolute left-[11px] top-6 bottom-0 w-0.5 bg-gray-200 dark:bg-white/10" />
+                                        <div className="absolute left-[11px] top-6 bottom-0 w-0.5 bg-note " />
                                     )}
 
                                     {/* Timeline dot */}
-                                    <div className="absolute left-0 top-1 w-6 h-6 bg-[#E8730A]/15 border-2 border-[#E8730A]/40 rounded-full flex items-center justify-center">
-                                        <div className="w-2 h-2 bg-[#E8730A] rounded-full" />
+                                    <div className="absolute left-0 top-1 w-6 h-6 bg-primary/15 border-2 border-primary/40 rounded-full flex items-center justify-center">
+                                        <div className="w-2 h-2 bg-primary rounded-full" />
                                     </div>
 
                                     {/* Event card */}
-                                    <div className={`bg-gray-50 dark:bg-white/5 rounded-xl border border-gray-100 dark:border-white/10 p-4 ${event.undone_at ? 'opacity-50' : ''}`}>
+                                    <div className={`bg-note rounded-xl border border-surface-border p-4 ${event.undone_at ? 'opacity-50' : ''}`}>
                                         <div className="flex items-center justify-between mb-2">
                                             <div className="flex items-center gap-2">
-                                                <span className={`text-xs font-bold px-2.5 py-1 rounded-lg ${event.undone_at ? 'bg-gray-200 dark:bg-white/10 text-gray-500 dark:text-gray-400' : 'bg-[#E8730A]/15 text-[#E8730A]'}`}>
+                                                <span className={`text-xs font-bold px-2.5 py-1 rounded-lg ${event.undone_at ? 'bg-note text-ink-muted' : 'bg-primary/15 text-primary-strong'}`}>
                                                     {event.undone_at ? 'Undone' : formatEventType(event.event_type)}
                                                 </span>
                                                 {event.undone_at && (
-                                                    <span className="text-[10px] text-gray-400 dark:text-gray-400">
+                                                    <span className="text-[10px] text-ink-muted ">
                                                         {formatDate(event.undone_at)}
                                                     </span>
                                                 )}
                                             </div>
-                                            <span className="text-[10px] text-gray-500 dark:text-gray-400 font-medium">
+                                            <span className="text-[10px] text-ink-muted font-medium">
                                                 {formatReplacementDate(event)}
                                             </span>
                                         </div>
 
                                         {event.source && SOURCE_LABELS[event.source] && (
-                                            <p className="mb-2 text-[11px] font-medium text-gray-500 dark:text-gray-400">
+                                            <p className="mb-2 text-[11px] font-medium text-ink-muted">
                                                 {SOURCE_LABELS[event.source]}
                                             </p>
                                         )}
 
                                         <div className="flex items-center gap-2 mb-2">
-                                            <span className={`text-sm font-semibold ${event.undone_at ? 'text-gray-400 dark:text-gray-400 line-through' : 'text-gray-700 dark:text-gray-300'}`}>
+                                            <span className={`text-sm font-semibold ${event.undone_at ? 'text-ink-muted line-through' : 'text-ink-body '}`}>
                                                 {event.previous_age_at_inspection} yrs
                                             </span>
-                                            <ArrowRight className="w-3.5 h-3.5 text-gray-400 dark:text-gray-400" />
-                                            <span className={`text-sm font-bold ${event.undone_at ? 'text-gray-400 dark:text-gray-400 line-through' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                                            <ArrowRight className="w-3.5 h-3.5 text-ink-muted " />
+                                            <span className={`text-sm font-bold ${event.undone_at ? 'text-ink-muted line-through' : 'text-chip-green-ink '}`}>
                                                 {event.new_age_at_inspection} yrs
                                             </span>
                                         </div>
 
                                         {event.notes && (
-                                            <p className={`text-xs italic border-t border-gray-200 dark:border-white/10 pt-2 mt-2 ${event.undone_at ? 'text-gray-400 dark:text-gray-400 line-through' : 'text-gray-500 dark:text-gray-400'}`}>
+                                            <p className={`text-xs italic border-t border-control-border pt-2 mt-2 ${event.undone_at ? 'text-ink-muted line-through' : 'text-ink-muted'}`}>
                                                 &ldquo;{event.notes}&rdquo;
                                             </p>
                                         )}
 
                                         {/* Undo button */}
                                         {!event.undone_at && (
-                                            <div className="mt-3 pt-2 border-t border-gray-200 dark:border-white/10">
+                                            <div className="mt-3 pt-2 border-t border-control-border">
                                                 <button
                                                     onClick={() => handleUndo(event.event_id)}
                                                     disabled={undoingEventId === event.event_id}
-                                                    className="flex items-center gap-1.5 text-[10px] font-bold text-[#E8730A] hover:text-orange-700 transition-colors px-2 py-1 rounded-lg hover:bg-[#E8730A]/10 disabled:opacity-50 disabled:cursor-not-allowed"
+                                                    className="flex items-center gap-1.5 text-[10px] font-bold text-primary-strong hover:text-chip-amber-ink transition-colors px-2 py-1 rounded-lg hover:bg-primary/10 disabled:opacity-50 disabled:cursor-not-allowed"
                                                 >
                                                     {undoingEventId === event.event_id ? (
                                                         <>
@@ -232,7 +231,7 @@ export function HistoryModal({ propertyId, system, onClose, onUndoSuccess }: His
                 </div>
 
                 {/* Footer */}
-                <div className="p-6 border-t border-gray-100 dark:border-white/10 sticky bottom-0 bg-white dark:bg-[#1a1a1a] rounded-b-2xl">
+                <div className="p-6 border-t border-surface-border sticky bottom-0 bg-surface rounded-b-2xl">
                     <Button
                         variant="outline"
                         onClick={onClose}

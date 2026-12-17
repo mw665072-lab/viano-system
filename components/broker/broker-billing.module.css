@@ -1,0 +1,27 @@
+.card{padding:22px 24px;display:flex;flex-direction:column;align-items:flex-start;gap:12px;min-width:0}
+.card h2{font-size:17px;font-weight:800}
+.planHeading{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.planHeading p,.price{font-size:23px;font-weight:800}
+.price span{font-size:14px;font-weight:600;color:var(--ink-muted);margin-left:4px}
+.notice{padding:14px 16px;border-radius:14px;border:1px solid var(--selected-border);background:var(--chip-amber);color:var(--chip-amber-ink);line-height:1.6}
+.catalog{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.catalog button,.planStatus{width:100%;margin-top:auto}
+.planStatus{display:grid;place-items:center;min-height:44px;padding:8px 12px;border-radius:12px;background:var(--surface-hover,var(--surface-border));color:var(--ink-muted);font-size:14px;font-weight:600;text-align:center}
+.currentStatus{background:var(--surface);border:1px solid var(--selected-border);color:var(--ink)}
+.selected{border-color:var(--selected-border);background:var(--primary-tint)}
+.usageGrid{display:grid;grid-template-columns:1fr 1fr;gap:20px;width:min(560px,100%);margin-top:6px}
+.usage p{margin-bottom:7px}
+.cancel,.link{min-height:44px;text-decoration:underline;display:inline-flex;align-items:center;cursor:pointer;color:var(--primary-strong)}
+.cancel,.danger{color:var(--danger-ink)}
+.card form,.requests,.settings{width:100%}
+.quote{border:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.quote label{display:grid;gap:6px;font-weight:700}
+.notes{grid-column:1/-1}
+.quote button{justify-self:start}
+.quote:disabled input,.quote:disabled textarea{opacity:.65;cursor:not-allowed}
+.requests li{padding:12px 0;border-top:1px solid var(--surface-border);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.requests p{flex-basis:100%}
+.settings>div{display:grid;grid-template-columns:minmax(100px,1fr) 2fr;align-items:center;gap:10px;padding:12px 0;border-top:1px solid var(--surface-border)}
+.settings dt{color:var(--ink-muted);font-weight:700}
+.settings dd{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.settings dd ul{font-weight:700}
+@media(max-width:767px){.card{padding:17px}.catalog,.quote,.settings>div{grid-template-columns:1fr}.quote button{width:100%}}

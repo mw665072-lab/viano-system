@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation'
 import { ApiError, CAPABILITIES_STORAGE_KEY, getCurrentUserId, type FeatureCapability, type PaidFeature } from '@/lib/api'
 import { capabilityAction } from '@/lib/verification-flow'
 import { fetchBillingStatus } from '@/lib/dashboard-data'
+import { fetchCurrentUser } from '@/lib/current-user'
 import { Skeleton } from '@/components/ui/skeleton'
 import { PlanLimitNotice } from './plan-limit-notice'
 
@@ -39,12 +40,24 @@ function saveAccess(access: Pick<SavedAccess, 'capabilities' | 'fundingSource' |
     try { localStorage.setItem(CAPABILITIES_STORAGE_KEY, JSON.stringify(saved)) } catch { /* storage full or blocked */ }
 }
 
-const serializeAccess = (capabilities: Capabilities, fundingSource: string, brokerageName: string) =>
-    JSON.stringify([capabilities, fundingSource, brokerageName])
+/**
+ * Feature access, from GET /api/auth/user/me (`capabilities.features`): the request the sidebar and
+ * header already make, so access arrives with the user and never waits on /api/billing/status.
+ * `fresh: false` accepts a user answer read moments ago (page load); re-checks ask again.
+ * A backend whose user/me has no capabilities falls back to billing status.
+ */
+async function fetchFeatureAccess(fresh: boolean): Promise<Capabilities | null> {
+    const user = await fetchCurrentUser(fresh)
+    const features = user.capabilities?.features
+    if (features && typeof features === 'object') return features
+    return (await fetchBillingStatus()).capabilities ?? null
+}
 
 /**
  * Scoped to the authenticated layout (and keyed by user id there). Access is "unknown" only on a
  * first visit with nothing saved; otherwise the saved answer is shown and re-checked quietly.
+ * The funding source (who pays: the user or their brokerage) comes from billing status, read in
+ * the background; it labels the sidebar's plan button and never holds up feature access.
  */
 export function CapabilitiesProvider({ children }: { children: ReactNode }) {
     // Read once per mount. The provider only mounts on the client, after the auth check.
@@ -58,8 +71,9 @@ export function CapabilitiesProvider({ children }: { children: ReactNode }) {
     const generation = useRef(0)
     const lastFetched = useRef(0)
     const hadSaved = useRef(saved !== null)
-    // Serialized last result, so a re-check that returns the same access changes nothing.
-    const snapshot = useRef(saved ? serializeAccess(saved.capabilities, saved.fundingSource, saved.brokerageName) : '')
+    // Serialized last access, so a re-check that returns the same access changes nothing.
+    const snapshot = useRef(saved ? JSON.stringify(saved.capabilities) : '')
+    const known = useRef<Capabilities | null>(saved?.capabilities ?? null)
     const funding = useRef({ fundingSource: saved?.fundingSource ?? 'individual', brokerageName: saved?.brokerageName ?? '' })
     const pathname = usePathname()
 
@@ -68,36 +82,44 @@ export function CapabilitiesProvider({ children }: { children: ReactNode }) {
      * background=true: re-check quietly, keeping current access on screen; only a changed answer re-renders.
      * Throttled background checks are skipped if access was checked moments ago.
      */
-    const load = useCallback((background: boolean, throttled = false) => {
+    const load = useCallback((background: boolean, throttled = false, fresh = true) => {
         if (throttled && (lastFetched.current === 0 || Date.now() - lastFetched.current < 15_000)) return
         const current = ++generation.current
         lastFetched.current = Date.now()
         if (!background) {
             snapshot.current = ''
+            known.current = null
             setCapabilities({})
             setLoading(true)
             setError(false)
         }
-        // Joins a status read already in flight (e.g. the profile page's) instead of sending another.
-        fetchBillingStatus().then(result => {
+        // Joins a user read already in flight (the sidebar's, the header's) instead of sending another.
+        fetchFeatureAccess(fresh).then(next => {
             if (current !== generation.current) return
-            const nextCapabilities = result.capabilities ?? {}
-            const nextFunding = result.funding_source ?? 'individual'
-            const nextBrokerage = result.brokerage_name ?? ''
-            setError(!result.capabilities)
-            if (result.capabilities) saveAccess({ capabilities: nextCapabilities, fundingSource: nextFunding, brokerageName: nextBrokerage })
-            const serialized = serializeAccess(nextCapabilities, nextFunding, nextBrokerage)
+            setError(!next)
+            if (!next) return
+            known.current = next
+            saveAccess({ capabilities: next, ...funding.current })
+            const serialized = JSON.stringify(next)
             if (serialized === snapshot.current) return
             snapshot.current = serialized
-            funding.current = { fundingSource: nextFunding, brokerageName: nextBrokerage }
             // A feature that is no longer allowed switches to its locked state here, in place.
-            setCapabilities(nextCapabilities)
-            setFundingSource(nextFunding)
-            setBrokerageName(nextBrokerage)
+            setCapabilities(next)
             setRevision(value => value + 1)
         }).catch(() => {
             if (current === generation.current) setError(true)
         }).finally(() => { if (current === generation.current) setLoading(false) })
+
+        // In the background, and joined with any status read in flight (e.g. the profile page's).
+        fetchBillingStatus().then(result => {
+            if (current !== generation.current) return
+            const next = { fundingSource: result.funding_source ?? 'individual', brokerageName: result.brokerage_name ?? '' }
+            if (next.fundingSource === funding.current.fundingSource && next.brokerageName === funding.current.brokerageName) return
+            funding.current = next
+            if (known.current) saveAccess({ capabilities: known.current, ...next })
+            setFundingSource(next.fundingSource)
+            setBrokerageName(next.brokerageName)
+        }).catch(() => { /* keep the last known funding source */ })
     }, [])
     const refresh = useCallback(() => load(false), [load])
 
@@ -108,8 +130,9 @@ export function CapabilitiesProvider({ children }: { children: ReactNode }) {
         // Without one, access is unknown until it returns.
         let cancelled = false
         let startup: ReturnType<typeof setTimeout> | undefined
-        if (hadSaved.current) queueMicrotask(() => { if (!cancelled) load(true) })
-        else startup = setTimeout(refresh, 0)
+        // A user answer read moments ago (e.g. right after sign-in) is good enough for the first load.
+        if (hadSaved.current) queueMicrotask(() => { if (!cancelled) load(true, false, false) })
+        else startup = setTimeout(() => load(false, false, false), 0)
         const denied = (event: Event) => {
             const lock = (event as CustomEvent<FeatureCapability>).detail
             if (!lock?.feature) return
@@ -118,6 +141,7 @@ export function CapabilitiesProvider({ children }: { children: ReactNode }) {
             // These three features share the backend's effective paid entitlement.
             const locked: Capabilities = Object.fromEntries(['permit_verification', 'property_valuation', 'sale_enrichment']
                 .map(feature => [feature, { ...lock, feature, allowed: false }]))
+            known.current = locked
             // The server said no: the next page load starts from the locked state too.
             saveAccess({ capabilities: locked, ...funding.current })
             setCapabilities(locked)

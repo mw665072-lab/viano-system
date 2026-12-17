@@ -30,7 +30,7 @@ const NGROK_HEADERS: HeadersInit =
     API_BASE_URL.includes('ngrok') ? { 'ngrok-skip-browser-warning': 'true' } : {};
 
 function buildFetchHeaders(overrides: HeadersInit = {}, withJson = true): HeadersInit {
-    const token = typeof window !== 'undefined' ? localStorage.getItem('authToken') : null;
+    const token = getAuthToken();
 
     return {
         ...(withJson ? { 'Content-Type': 'application/json' } : {}),
@@ -64,12 +64,36 @@ const processQueue = (error: Error | null, token: string | null = null) => {
 export class ApiError extends Error {
     status: number;
     detail: unknown;
-    constructor(message: string, status: number, detail: unknown) {
+    /**
+     * Seconds the server asks the client to wait before trying again (e.g. a 409
+     * verification_pending), or null when it gave none. See retryAfterSeconds().
+     */
+    retryAfterSeconds: number | null;
+    constructor(message: string, status: number, detail: unknown, retryAfterSeconds: number | null = null) {
         super(message);
         this.name = 'ApiError';
         this.status = status;
         this.detail = detail;
+        this.retryAfterSeconds = retryAfterSeconds;
     }
+}
+
+/**
+ * The wait a failed response asks for: `retry_after_seconds` in the error body first (always
+ * readable), then the Retry-After header (seconds or an HTTP date), which a cross-origin page can
+ * only read when the API exposes it through CORS.
+ */
+function retryAfterSeconds(response: Response, body: unknown): number | null {
+    const seconds = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
+    const obj = body && typeof body === 'object' ? body as Record<string, unknown> : null;
+    const detail = obj?.detail && typeof obj.detail === 'object' ? obj.detail as Record<string, unknown> : null;
+    const fromBody = seconds(detail?.retry_after_seconds) ?? seconds(obj?.retry_after_seconds);
+    if (fromBody !== null) return fromBody;
+    const header = response.headers?.get?.('Retry-After')?.trim();
+    if (!header) return null;
+    if (/^\d+(\.\d+)?$/.test(header)) return Number(header);
+    const at = Date.parse(header);
+    return Number.isFinite(at) ? Math.max(0, (at - Date.now()) / 1000) : null;
 }
 
 /**
@@ -161,7 +185,7 @@ export async function apiRequest<T>(
 
     // Initial 401 interceptor
     if (response.status === 401 && endpoint !== '/api/auth/login' && endpoint !== '/api/auth/signup' && endpoint !== '/api/auth/refresh' && endpoint !== '/api/auth/brokerage/login' && endpoint !== '/api/auth/brokerage/signup') {
-        const refreshToken = typeof window !== 'undefined' ? localStorage.getItem('refreshToken') : null;
+        const refreshToken = typeof window !== 'undefined' ? getAuthStorage().getItem('refreshToken') : null;
 
         if (!refreshToken) {
             // No refresh token, force logout (and come back here after logging in)
@@ -212,7 +236,7 @@ export async function apiRequest<T>(
                 const newAccessToken = refreshData.access_token;
 
                 if (typeof window !== 'undefined' && newAccessToken) {
-                    localStorage.setItem('authToken', newAccessToken);
+                    getAuthStorage().setItem('authToken', newAccessToken);
                 }
 
                 // Process the queue and let other requests know
@@ -257,7 +281,7 @@ export async function apiRequest<T>(
         if (response.status === 402 && typeof window !== 'undefined' && detail && typeof detail === 'object') {
             window.dispatchEvent(new CustomEvent('viano:billing-denied', { detail }));
         }
-        throw new ApiError(message, response.status, detail);
+        throw new ApiError(message, response.status, detail, retryAfterSeconds(response, body));
     }
 
     return response.json();
@@ -265,7 +289,15 @@ export async function apiRequest<T>(
 
 // ============ AUTHENTICATION APIs =============
 export const authAPI = {
-    brokerageSignup: (data: SignUpRequest & { company_name: string; email_otp: string }) =>
+    forgotPassword: (email: string) =>
+        apiRequest<{ success: boolean; message: string; recovery_id: string }>('/api/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email }) }),
+    verifyResetCode: (recovery_id: string, code: string) =>
+        apiRequest<{ success: boolean; message: string; reset_token: string; expires_in: number }>('/api/auth/verify-reset-code', { method: 'POST', body: JSON.stringify({ recovery_id, code }) }),
+    resendResetCode: (recovery_id: string) =>
+        apiRequest<{ success: boolean; message: string }>('/api/auth/resend-reset-code', { method: 'POST', body: JSON.stringify({ recovery_id }) }),
+    resetPassword: (reset_token: string, new_password: string, confirm_password: string) =>
+        apiRequest<{ success: boolean; message: string }>('/api/auth/reset-password', { method: 'POST', body: JSON.stringify({ reset_token, new_password, confirm_password }) }),
+    brokerageSignup: (data: SignUpRequest & { company_name: string }) =>
         apiRequest<SignUpResponse>('/api/auth/brokerage/signup', { method: 'POST', body: JSON.stringify(data) }),
     brokerageLogin: (data: { email: string; password: string }) =>
         apiRequest<LoginResponse>('/api/auth/brokerage/login', { method: 'POST', body: JSON.stringify(data) }),
@@ -405,14 +437,14 @@ export const propertyAPI = {
     /**
      * Get all properties for the current user (JWT-based)
      */
-    getUserProperties: () =>
-        apiRequest<PropertyResponse[]>('/api/property/my-properties'),
+    getUserProperties: (includeBrokerageLocked = false) =>
+        apiRequest<PropertyResponse[]>(`/api/property/my-properties${includeBrokerageLocked ? '?include_brokerage_locked=true' : ''}`),
 
     /**
      * Get a specific property for the current user by ID (JWT-based)
      */
-    getProperty: (propertyId: string) =>
-        apiRequest<PropertyResponse>(`/api/property/my-properties/${propertyId}`),
+    getProperty: (propertyId: string, includeBrokerageLocked = false) =>
+        apiRequest<PropertyResponse>(`/api/property/my-properties/${propertyId}${includeBrokerageLocked ? '?include_brokerage_locked=true' : ''}`),
 
     /**
      * Delete a property for the current user (JWT-based)
@@ -769,7 +801,7 @@ export const outreachAPI = {
 export type PaidFeature = 'permit_verification' | 'property_valuation' | 'sale_enrichment';
 export type VerificationTrigger = 'open_property' | 'insurance_review' | 'manual_refresh';
 export interface BillingLock {
-    feature?: PaidFeature | 'property_creation';
+    feature?: PaidFeature | 'property_creation' | 'add_property';
     code?: string;
     requires_upgrade?: boolean;
     billing_action?: 'upgrade' | 'manage_billing';
@@ -807,6 +839,8 @@ export interface PropertyVerificationStatus {
     latest_request: VerificationRequest | null;
     open_review_count: number;
     capability: FeatureCapability;
+    /** The home's permit check, summarized the same way as the property queue's. */
+    permit_check?: OutreachPermitCheck | null;
 }
 
 export const verificationAPI = {
@@ -854,8 +888,8 @@ export const systemsAPI = {
     /**
      * Get all systems for a property with ages and alert tiers
      */
-    getSystems: (propertyId: string) =>
-        apiRequest<SystemResponse[]>(`/api/property/my-properties/${propertyId}/systems`),
+    getSystems: (propertyId: string, signal?: AbortSignal, includeBrokerageLocked = false) =>
+        apiRequest<SystemResponse[]>(`/api/property/my-properties/${propertyId}/systems${includeBrokerageLocked ? '?include_brokerage_locked=true' : ''}`, { signal }),
 
     /**
      * Reset a system's age after replacement
@@ -1047,8 +1081,8 @@ export const documentAPI = {
     /**
      * Get all documents for a property (JWT-based)
      */
-    getPropertyDocuments: (propertyId: string) =>
-        apiRequest<DocumentResponse[]>(`/api/documents/property/${propertyId}`),
+    getPropertyDocuments: (propertyId: string, includeBrokerageLocked = false) =>
+        apiRequest<DocumentResponse[]>(`/api/documents/property/${propertyId}${includeBrokerageLocked ? '?include_brokerage_locked=true' : ''}`),
 
     /**
      * Delete a document from S3 and RDS (JWT-based)
@@ -1162,7 +1196,7 @@ export const utilityAPI = {
 // Auth Types
 export interface SignUpRequest {
     email: string;
-    username: string;
+    username?: string;
     password: string;
     first_name: string;
     last_name: string;
@@ -1206,6 +1240,16 @@ export interface UserResponse {
     phone_verified?: boolean;
     /** Whether the agent has given express consent to receive automated property-alert SMS. */
     sms_consent?: boolean;
+    /** What the user's plan allows, as the server enforces it (the source of feature access). */
+    capabilities?: UserCapabilities | null;
+}
+
+/** `capabilities` of GET /api/auth/user/me. */
+export interface UserCapabilities {
+    paid: boolean;
+    /** Why paid features are locked (e.g. free_tier, payment_required); null when paid. */
+    reason: string | null;
+    features: Partial<Record<PaidFeature, FeatureCapability>>;
 }
 
 export interface UpdateUserRequest {
@@ -1313,7 +1357,7 @@ export interface PropertyResponse {
     is_draft?: boolean;
     created_at?: string;
     /** Lifecycle of the registration. "transferred" means another agent took it over. */
-    status?: 'active' | 'transferred';
+    status?: 'active' | 'transferred' | 'stored' | 'broker_hold';
     /** ISO datetime of the handoff, or null while active. */
     transferred_at?: string | null;
     /** Last recorded sale price (captured at extraction, editable at review). Drives appreciation. */
@@ -1814,6 +1858,32 @@ export interface OutreachVerification {
     /** Ready-to-show label, e.g. "Checked against permits: no recent replacement found". */
     label: string;
     verification_id: string | null;
+    /** The one status every view reports (list, property queue, card, prepare). Prefer it to `state`. */
+    check_status?: PermitCheckStatus | null;
+}
+
+/**
+ * A permit check's status, the same in every view:
+ * - pending: the check this update waits for is queued or running (prepare answers 409);
+ * - scheduled: checked at the start of its month (a later month);
+ * - verified: checked against permits; nothing changes the stated age;
+ * - not_applicable: no permit lookup by rule (plan, pilot, feature off, no inspection date);
+ * - unavailable: the check couldn't be done; the update uses the inspection and is retried later;
+ * - failed: the check can't be done for this home; no retries left;
+ * - awaiting_review: on hold until the System Update Check is answered.
+ */
+export type PermitCheckStatus =
+    | 'pending' | 'scheduled' | 'verified' | 'not_applicable' | 'unavailable' | 'failed' | 'awaiting_review';
+
+/** A home's permit check, summarized from its updates due this month (worst first). */
+export interface OutreachPermitCheck {
+    /** null when no update due this month states a system age. */
+    status: PermitCheckStatus | null;
+    label: string;
+    due_update_count: number;
+    request_id: string | null;
+    /** Set while `status` is pending. */
+    retry_after_seconds: number | null;
 }
 
 /** Facts from the PropertyLens permit behind a System Update Check. Every field may be missing. */
@@ -1910,6 +1980,8 @@ export interface OutreachPropertyMonthResponse {
     overdue_count: number;
     new_count: number;
     items: OutreachListItem[];
+    /** The home's permit check for the month. */
+    permit_check?: OutreachPermitCheck | null;
 }
 
 export type OutreachDraftStatus = 'ready' | 'not_prepared' | 'stale';
@@ -1936,7 +2008,11 @@ export interface OutreachCard {
     /** Ended by a property transfer, replaced by a system reset, or on billing hold. */
     withdrawn: boolean;
     /** `text` is only present when status is 'ready'. */
-    draft: { status: OutreachDraftStatus; text: string | null; rendered_at: string | null };
+    draft: {
+        status: OutreachDraftStatus; text: string | null; rendered_at: string | null;
+        /** The permit check status the ready draft was prepared with (e.g. "unavailable"). */
+        permit_check?: PermitCheckStatus | null;
+    };
     /** Whether contractor recommendations apply (fetch them with getRecommendations). */
     recommendations_available: boolean;
     anniversary_year: number | null;
@@ -1988,7 +2064,7 @@ export type OutreachErrorCode =
     | 'withdrawn' | 'draft_not_ready' | 'draft_stale' | 'already_contacted' | 'future_date'
     /** On hold until the property's System Update Check is answered. */
     | 'awaiting_review'
-    /** Its permit check is running (the server started it): retry shortly. */
+    /** Its permit check is running (the server started it): retry after `retry_after_seconds`. */
     | 'verification_pending';
 
 // ---- Permit verification (System Update Checks and automatic-update notices) ----
@@ -2144,9 +2220,17 @@ export interface BillingStatusResponse {
     plan: PlanSlug | 'free' | 'brokerage';
     plan_name: string;
     property_limit: number;
-    /** Count of scheduled messages currently paused for billing reasons. */
+    /** Count of scheduled messages currently paused for billing reasons. Same as paused_count. */
     suspended_message_count: number;
+    /** free | active | past_due | canceled (or Stripe's own status, e.g. incomplete). */
+    status?: string;
+    /** Why upcoming messages are paused, or null when nothing is paused. */
+    paused_reason?: MessagesPausedReason | null;
+    /** Messages paused for a billing reason; 0 whenever paused_reason is null. */
+    paused_count?: number;
 }
+
+export type MessagesPausedReason = 'payment_failed' | 'subscription_canceled' | 'cancel_scheduled' | (string & {});
 
 /** Response from GET /api/billing/can-add-property. */
 export interface CanAddPropertyResponse extends BillingLock {
@@ -2197,6 +2281,7 @@ export interface CMAResponse {
 
 // Bulk Upload Types
 export interface BulkUploadQuotaResponse {
+    brokerage_allocation?: { used: number; limit: number };
     billing_lock?: BillingLock | null;
     /** Properties the user can still confirm (plan limit minus active). Always 0 when past_due. */
     remaining: number;
@@ -2421,7 +2506,11 @@ export function loginUrlFor(path: string): string {
 
 /** The current page as a `/login?next=…` URL (browser only). */
 function loginUrlForCurrentPage(): string {
-    return loginUrlFor(window.location.pathname + window.location.search);
+    const { pathname, search } = window.location;
+    const path = pathname + search;
+    const protectedBrokerPage = (pathname === '/broker' || pathname.startsWith('/broker/')) &&
+        !['/broker/login', '/broker/register', '/broker/invitation'].includes(pathname) && !pathname.startsWith('/broker/signup');
+    return protectedBrokerPage ? `/broker/login?next=${encodeURIComponent(path)}` : loginUrlFor(path);
 }
 
 /**
@@ -2494,7 +2583,7 @@ export function onAuthCleared(listener: () => void): () => void {
  */
 export function getCurrentUserId(): string | null {
     if (typeof window === 'undefined') return null;
-    return localStorage.getItem('userId');
+    return getAuthStorage().getItem('userId');
 }
 
 /**
@@ -2502,7 +2591,7 @@ export function getCurrentUserId(): string | null {
  */
 export function isAuthenticated(): boolean {
     if (typeof window === 'undefined') return false;
-    return !!localStorage.getItem('userId');
+    return !!getCurrentUserId();
 }
 
 /**
@@ -2510,7 +2599,7 @@ export function isAuthenticated(): boolean {
  */
 export function getAuthToken(): string | null {
     if (typeof window === 'undefined') return null;
-    return localStorage.getItem('authToken');
+    return getAuthStorage().getItem('authToken');
 }
 
 /**
@@ -2521,32 +2610,41 @@ export function clearAuth(): void {
     authClearedListeners.forEach(listener => listener());
     try { sessionStorage.removeItem(BROKER_CONTEXT_STORAGE_KEY); } catch { /* storage unavailable */ }
     try { localStorage.removeItem(CAPABILITIES_STORAGE_KEY); } catch { /* storage unavailable */ }
-    localStorage.removeItem('userId');
-    localStorage.removeItem('userEmail');
-    localStorage.removeItem('userName');
-    localStorage.removeItem('authToken');
-    localStorage.removeItem('refreshToken');
+    for (const storage of [localStorage, sessionStorage]) {
+        for (const key of AUTH_STORAGE_KEYS) storage.removeItem(key);
+    }
 }
 
 /**
  * Save auth data after login
  */
-export function saveAuth(loginResponse: LoginResponse): void {
+const AUTH_STORAGE_KEYS = ['userId', 'userEmail', 'userName', 'authToken', 'refreshToken'] as const;
+
+/** Unchecked keep-signed-in uses this tab's session; existing logins remain persistent. */
+function getAuthStorage(): Storage {
+    return sessionStorage.getItem('userId') ? sessionStorage : localStorage;
+}
+
+export function updateStoredUserName(name: string): void {
+    if (typeof window !== 'undefined') getAuthStorage().setItem('userName', name);
+}
+
+export function saveAuth(loginResponse: LoginResponse, persistent = true): void {
     if (typeof window === 'undefined') return;
-    // A different account: never start from the previous user's saved access or brokerage lookup.
-    if (localStorage.getItem('userId') !== loginResponse.user_id) {
+    if (getCurrentUserId() !== loginResponse.user_id) {
+        authClearedListeners.forEach(listener => listener());
         try { localStorage.removeItem(CAPABILITIES_STORAGE_KEY); } catch { /* storage unavailable */ }
         try { sessionStorage.removeItem(BROKER_CONTEXT_STORAGE_KEY); } catch { /* storage unavailable */ }
     }
-    localStorage.setItem('userId', loginResponse.user_id);
-    localStorage.setItem('userEmail', loginResponse.email);
-    localStorage.setItem('userName', `${loginResponse.first_name} ${loginResponse.last_name}`);
-    if (loginResponse.access_token) {
-        localStorage.setItem('authToken', loginResponse.access_token);
+    for (const storage of [localStorage, sessionStorage]) {
+        for (const key of AUTH_STORAGE_KEYS) storage.removeItem(key);
     }
-    if (loginResponse.refresh_token) {
-        localStorage.setItem('refreshToken', loginResponse.refresh_token);
-    }
+    const storage = persistent ? localStorage : sessionStorage;
+    storage.setItem('userId', loginResponse.user_id);
+    storage.setItem('userEmail', loginResponse.email);
+    storage.setItem('userName', `${loginResponse.first_name} ${loginResponse.last_name}`);
+    if (loginResponse.access_token) storage.setItem('authToken', loginResponse.access_token);
+    if (loginResponse.refresh_token) storage.setItem('refreshToken', loginResponse.refresh_token);
 }
 
 /**
@@ -2557,9 +2655,9 @@ export function getStoredUserInfo(): { userId: string | null; email: string | nu
         return { userId: null, email: null, name: null };
     }
     return {
-        userId: localStorage.getItem('userId'),
-        email: localStorage.getItem('userEmail'),
-        name: localStorage.getItem('userName'),
+        userId: getAuthStorage().getItem('userId'),
+        email: getAuthStorage().getItem('userEmail'),
+        name: getAuthStorage().getItem('userName'),
     };
 }
 

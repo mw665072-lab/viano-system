@@ -1,2 +1,7 @@
-import LoginForm from '@/components/auth/login-form'
-export default function Page() { return <LoginForm brokerage /> }
+import { Suspense } from 'react'
+import AgentLogin from '@/components/auth/agent-login'
+import AgentAuthShell from '@/components/auth/agent-auth-shell'
+
+export default function Page() {
+  return <Suspense fallback={<AgentAuthShell><p role="status">Loading login…</p></AgentAuthShell>}><AgentLogin brokerage /></Suspense>
+}

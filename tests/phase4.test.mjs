@@ -17,6 +17,7 @@ function fixture(responses = []) {
         console, AbortController, setTimeout, clearTimeout, Date,
         process: { env: { NEXT_PUBLIC_API_URL: 'https://backend.invalid' } },
         localStorage: { getItem: key => key === 'authToken' ? 'test-jwt' : null },
+        sessionStorage: { getItem: () => null },
         window: { dispatchEvent: event => events.push(event) },
         CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options.detail } },
         fetch: async (url, options) => {
