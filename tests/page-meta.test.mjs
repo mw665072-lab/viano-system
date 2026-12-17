@@ -31,12 +31,13 @@ const TABLE = [
     ['/messages', [], 'Messages'],
     ['/manage-properties', [], 'Manage Properties'],
     ['/shield', [], 'Shield'],
+    ['/contractors', [], 'Contractors'],
     ['/profile', [], 'Profile'],
     ['/requiring-action', ['Dashboard /dashboard'], 'Properties Requiring Attention'],
     ['/top-appreciating-properties', ['Dashboard /dashboard'], 'Top Appreciating Properties'],
     ['/recent-alerts', ['Dashboard /dashboard'], 'Property Alerts'],
     ['/manage-properties/add-properties', ['Manage Properties /manage-properties'], 'Add Property'],
-    ['/no-such-page', [], 'Page Not Found'],
+    ['/no-such-page', [], 'Page not found'],
 ]
 
 test('every route in the design table gets its title and breadcrumb', () => {
@@ -59,9 +60,9 @@ test('sub-pages and sections resolve to their page', () => {
     assert.deepEqual(crumbs('/messages/celebrations'), ['Messages /messages'])
     assert.equal(meta.pageMetaFor('/messages/property/42').title, 'Messages')
     assert.equal(meta.pageMetaFor('/broker/properties/7').title, 'Brokerage')
-    assert.equal(meta.pageMetaFor('/billing/cancel').title, 'Billing')
+    assert.equal(meta.pageMetaFor('/billing/cancel').title, 'Plans & billing')
     assert.equal(meta.pageMetaFor('/recent-alerts/').title, 'Property Alerts')
-    assert.equal(meta.pageMetaFor('/messages/unknown').title, 'Page Not Found')
+    assert.equal(meta.pageMetaFor('/messages/unknown').title, 'Page not found')
 })
 
 test('a saved draft is the review step and returns to the drafts list', () => {
@@ -77,5 +78,5 @@ test('document titles are "{Page} · Viano" and keep the template for nested pag
     assert.equal(meta.documentTitleFor('/dashboard'), 'Dashboard · Viano')
     assert.equal(meta.documentTitleFor('/recent-alerts'), 'Property Alerts · Viano')
     assert.deepEqual(JSON.parse(JSON.stringify(meta.pageMetadata('/manage-properties'))), { title: { absolute: 'Manage Properties · Viano', template: '%s · Viano' } })
-    assert.equal(meta.notFoundMetadata.title.absolute, 'Page Not Found · Viano')
+    assert.equal(meta.notFoundMetadata.title.absolute, 'Page not found · Viano')
 })
