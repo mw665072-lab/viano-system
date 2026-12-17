@@ -1,8 +1,7 @@
 "use client";
-import { Building2, User, LogOut, Shield, Lock, LayoutDashboard, MessageSquare, Sparkles } from "lucide-react";
+import { Building2, User, LogOut, Shield, Wrench, LayoutDashboard, MessageSquare, Sparkles } from "lucide-react";
 import { useRouter, usePathname } from 'next/navigation';
 import { clearAuth, getStoredUserInfo } from '@/lib/api';
-import { useCapabilities } from '@/components/billing/capabilities';
 import { usePlanUpgrade } from '@/components/billing/use-plan-upgrade';
 import { useBrokerMembership } from '@/lib/use-broker-membership';
 import { BrokerageMemberCard } from '@/components/billing/brokerage-member';
@@ -26,10 +25,8 @@ export default function Sidebar({ onClose, inactive = false }: SidebarProps) {
   // The same `role` field the profile page shows, through the same formatter.
   const userRole = formatUserRole(currentUser?.role);
   const [menuOpen, setMenuOpen] = useState(false);
-  const { fundingSource } = useCapabilities();
-  const [lockedHint, setLockedHint] = useState<string | null>(null);
   // Upgrade Plan: routes like everywhere else and hides on the top plan.
-  const { upgrade: handleUpgrade, brokerAdmin, label: upgradeLabel, isTopPlan, modal: upgradeModal } = usePlanUpgrade();
+  const { upgrade: handleUpgrade, label: upgradeLabel, isTopPlan, modal: upgradeModal } = usePlanUpgrade();
 
   // Text-alerts (TCPA SMS consent) â€” shared context so the sidebar and profile
   // toggles stay in lockstep in real time.
@@ -50,7 +47,7 @@ export default function Sidebar({ onClose, inactive = false }: SidebarProps) {
     { id: "messages", label: "Messages", icon: MessageSquare, href: "/messages" },
     { id: "properties", label: "Manage Properties", icon: Building2, href: "/manage-properties" },
     { id: "shield", label: "Shield", icon: Shield, href: "/shield", badge: "BETA" },
-    { id: "contractors", label: "Contractors", icon: Lock, href: "/contractors", locked: true, lockedNote: "Available on Pro" },
+    { id: "contractors", label: "Contractors", icon: Wrench, href: "/contractors" },
   ];
 
   const getActiveId = () => {
@@ -110,64 +107,24 @@ export default function Sidebar({ onClose, inactive = false }: SidebarProps) {
           {menuItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeItem === item.id;
-            const hintId = `nav-locked-${item.id}`;
-            const hintOpen = item.locked && lockedHint === item.id;
             return (
-              <div
+              <button
                 key={item.id}
-                onMouseEnter={item.locked ? () => setLockedHint(item.id) : undefined}
-                onMouseLeave={item.locked ? () => setLockedHint(current => current === item.id ? null : current) : undefined}
+                type="button"
+                aria-current={isActive ? 'page' : undefined}
+                onClick={() => { router.push(item.href); onClose?.(); }}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
+                  isActive ? "bg-white/10 text-[#E8730A]" : "text-gray-400 hover:text-white hover:bg-white/5"
+                }`}
               >
-                <button
-                  type="button"
-                  aria-disabled={item.locked ? true : undefined}
-                  aria-describedby={hintOpen ? hintId : undefined}
-                  aria-expanded={item.locked ? hintOpen : undefined}
-                  aria-current={isActive ? 'page' : undefined}
-                  onClick={() => {
-                    if (item.locked) {
-                      // Always show the note: hover (or a tap, which fires mouseenter first) has
-                      // usually opened it already, so toggling here would hide it again.
-                      setLockedHint(item.id);
-                      return;
-                    }
-                    router.push(item.href);
-                    onClose?.();
-                  }}
-                  onKeyDown={item.locked ? (e) => { if (e.key === 'Escape') setLockedHint(null); } : undefined}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
-                    isActive
-                      ? "bg-white/10 text-[#E8730A]"
-                      : item.locked
-                        ? "text-gray-400 cursor-not-allowed hover:bg-white/5"
-                        : "text-gray-400 hover:text-white hover:bg-white/5"
-                  }`}
-                >
-                  <Icon size={18} />
-                  <span className="flex-1 text-left">{item.label}</span>
-                  {item.badge && (
-                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-purple-600 text-white">
-                      {item.badge}
-                    </span>
-                  )}
-                  {item.locked && (
-                    <span className="text-[10px] font-semibold text-gray-400">PRO</span>
-                  )}
-                </button>
-                {hintOpen && (
-                  <div id={hintId} role="note" className="mx-1 mt-1 mb-2 rounded-lg border border-white/10 bg-[#2A2A2A] px-3 py-2.5 text-xs text-gray-300">
-                    <p>{item.lockedNote} — upgrade to unlock {item.label}.</p>
-                    <button
-                      type="button"
-                      onClick={() => { setLockedHint(null); handleUpgrade(); }}
-                      className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-[#E8730A] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#d1670a] transition-colors"
-                    >
-                      <Sparkles size={14} />
-                      {brokerAdmin ? 'Brokerage plans' : fundingSource === 'brokerage' ? 'Ask your brokerage' : 'Upgrade'}
-                    </button>
-                  </div>
+                <Icon size={18} />
+                <span className="flex-1 text-left">{item.label}</span>
+                {item.badge && (
+                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-purple-600 text-white">
+                    {item.badge}
+                  </span>
                 )}
-              </div>
+              </button>
             );
           })}
         </nav>

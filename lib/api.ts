@@ -798,7 +798,7 @@ export const outreachAPI = {
 
 // ============ PERMIT VERIFICATION APIs ============
 // System Update Checks (questions) and automatic-update notices. Pure database work: no paid calls.
-export type PaidFeature = 'permit_verification' | 'property_valuation' | 'sale_enrichment';
+export type PaidFeature = 'permit_verification' | 'property_valuation' | 'sale_enrichment' | 'contractor_search';
 export type VerificationTrigger = 'open_property' | 'insurance_review' | 'manual_refresh';
 export interface BillingLock {
     feature?: PaidFeature | 'property_creation' | 'add_property';
