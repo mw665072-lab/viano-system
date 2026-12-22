@@ -61,6 +61,8 @@ export function ContractorsWorkspace({ initialClient, initialTrade }: { initialC
   const lastSearchKey = useRef<string | null>(null)
   const sharePending = useRef(false)
   const more = useRef<HTMLDialogElement>(null)
+  const resultsRegion = useRef<HTMLElement>(null)
+  const [searchesSettled, setSearchesSettled] = useState(0)
   const mobileScreen = useRef<HTMLDivElement>(null)
 
   const trades = useSharedRequest(paid === false ? null : 'contractors:trades', contractorAPI.trades)
@@ -150,8 +152,25 @@ export function ContractorsWorkspace({ initialClient, initialTrade }: { initialC
     } finally {
       searchPending.current = false
       setSearching(false)
+      setSearchesSettled(count => count + 1)
     }
   }
+
+  // The Search button can sit far from the results (below them on phones, beside a scrolled column on
+  // tablets), and it is disabled while searching, which drops keyboard focus. When a search settles,
+  // bring an out-of-view results heading into view and focus it; if it is in view, focus it only when
+  // focus was lost.
+  useEffect(() => {
+    if (!searchesSettled) return
+    const region = resultsRegion.current
+    if (!region || region.offsetParent === null) return
+    const heading = region.querySelector<HTMLElement>('#contractors-results-heading')
+    const { top, bottom } = (heading ?? region).getBoundingClientRect()
+    const inView = top >= 0 && bottom <= window.innerHeight
+    if (!inView) (heading ?? region).scrollIntoView({ block: 'start' })
+    const focusLost = !document.activeElement || document.activeElement === document.body
+    if (heading && (!inView || focusLost)) heading.focus({ preventScroll: true })
+  }, [searchesSettled])
 
   function submitSearch(key = activeTrade?.key) {
     if (currentLocation && key) void search({ location: currentLocation, trade: key,
@@ -340,7 +359,7 @@ export function ContractorsWorkspace({ initialClient, initialTrade }: { initialC
         </section>}
       </div>
 
-      <section aria-label="Contractor results" className={`${panel} space-y-4 ${review && !locked ? 'hidden md:block' : ''}`}>
+      <section ref={resultsRegion} aria-label="Contractor results" className={`${panel} scroll-mt-4 space-y-4 ${review && !locked ? 'hidden md:block' : ''}`}>
         {locked ? <div className="space-y-3">
           <Lock className="text-primary-strong" aria-hidden="true" />
           <PlanLimitNotice title="Contractors is on Core and up." action={capability?.billing_action === 'manage_billing' && !serverLocked ? 'update_payment' : 'upgrade'}
@@ -350,7 +369,7 @@ export function ContractorsWorkspace({ initialClient, initialTrade }: { initialC
           <div className="flex gap-3">
             <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary-tint text-primary-strong">{result ? <TradeIcon icon={trades.data?.find(item => item.key === result.trade.key)?.icon} /> : <Wrench size={18} aria-hidden="true" />}</span>
             <div className="min-w-0">
-              <h2 className="text-xl font-extrabold">{result ? `Top-rated ${result.trade.plural} near ${[result.location.city, result.location.state].filter(Boolean).join(', ') || result.location.street}` : 'Local contractors'}</h2>
+              <h2 id="contractors-results-heading" tabIndex={-1} className="scroll-mt-4 text-xl font-extrabold">{result ? `Top-rated ${result.trade.plural} near ${[result.location.city, result.location.state].filter(Boolean).join(', ') || result.location.street}` : 'Local contractors'}</h2>
               <p className="text-sm text-ink-muted">{result ? `${result.counts.total} local companies · free estimates first` : 'Choose a location and service to find nearby companies.'}</p>
             </div>
           </div>
