@@ -202,6 +202,31 @@ test('selected property keeps the others selectable and is marked by more than c
   expect(searches).toHaveLength(0)
 })
 
+test('search errors and results are brought into view when the Search button is far from them', async ({ page }) => {
+  await page.setViewportSize({ width: 836, height: 600 })
+  const { searches } = await setup(page)
+  let fail = true
+  await page.route('**/api/contractors/search', route => fail ? route.fulfill({ status: 503, json: { code: 'provider_unavailable' } }) : route.fallback())
+  await page.goto('/contractors')
+  await page.getByRole('button', { name: 'Street address' }).click()
+  await page.getByRole('textbox', { name: 'Complete street address' }).fill(address)
+  await page.getByRole('button', { name: 'Plumbing', exact: true }).click()
+  const search = page.getByRole('button', { name: 'Search plumbers near 33602' })
+  const results = page.getByRole('region', { name: 'Contractor results' })
+  const heading = results.getByRole('heading', { level: 2 })
+  for (const outcome of ['error', 'results']) {
+    fail = outcome === 'error'
+    await search.evaluate(element => element.scrollIntoView({ block: 'end' }))
+    await expect(heading).not.toBeInViewport()
+    await search.click()
+    if (outcome === 'error') await expect(results.getByRole('alert')).toBeInViewport()
+    else await expect(heading).toHaveText('Top-rated plumbers near Tampa, FL')
+    await expect(heading).toBeInViewport()
+    await expect(heading).toBeFocused()
+  }
+  expect(searches).toHaveLength(1)
+})
+
 test('Manage Properties clients can search and copy without a linked client record', async ({ page }) => {
   const { searches, shares } = await setup(page, { noLinkedClients: true })
   await page.goto('/contractors')

@@ -2,31 +2,106 @@
 
 import React, { useEffect, useState, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
-import { CheckCircle, ArrowRight, Loader2, Sparkles } from 'lucide-react';
+import { CheckCircle, ArrowRight, Clock, Loader2, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { billingAPI, type BillingStatusResponse } from '@/lib/api';
+import { DASHBOARD_KEYS } from '@/lib/dashboard-data';
+import { fetchShared } from '@/lib/shared-request';
+
+/** Stripe appends {CHECKOUT_SESSION_ID} to the success URL; anything else is not a checkout return. */
+const CHECKOUT_SESSION = /^cs_(test|live)_[A-Za-z0-9]+$/;
+const PAID_STATUSES = new Set(['active', 'trialing']);
+const CHECK_INTERVAL_MS = 2000;
+const MAX_CHECKS = 10;
+
+/** Paid only once the webhook has recorded an active individual subscription. */
+const isPaid = (status: BillingStatusResponse) =>
+    status.has_subscription && status.funding_source !== 'brokerage'
+    && PAID_STATUSES.has(status.subscription?.status ?? status.status ?? '');
+
+type Confirmation = 'checking' | 'confirmed' | 'unconfirmed' | 'not_checkout';
 
 const BillingSuccessContent = () => {
     const searchParams = useSearchParams();
     const router = useRouter();
     const sessionId = searchParams.get('session_id');
+    const isCheckoutReturn = Boolean(sessionId && CHECKOUT_SESSION.test(sessionId));
     const [countdown, setCountdown] = useState(5);
     const [status, setStatus] = useState<BillingStatusResponse | null>(null);
+    const [confirmation, setConfirmation] = useState<Confirmation>(isCheckoutReturn ? 'checking' : 'not_checkout');
+    const [attempt, setAttempt] = useState(0);
+
+    // The Stripe webhook can land a few seconds after the redirect, so poll the billing status
+    // (refreshing the shared copy the dashboard reads) before saying anything about the payment.
+    useEffect(() => {
+        if (!isCheckoutReturn) return;
+        let cancelled = false;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const check = async (count: number) => {
+            try {
+                const next = await fetchShared(DASHBOARD_KEYS.billing, billingAPI.getStatus, 0);
+                if (cancelled) return;
+                setStatus(next);
+                if (isPaid(next)) return setConfirmation('confirmed');
+            } catch {
+                if (cancelled) return;
+            }
+            if (count + 1 >= MAX_CHECKS) return setConfirmation('unconfirmed');
+            timer = setTimeout(() => void check(count + 1), CHECK_INTERVAL_MS);
+        };
+        void check(0);
+        return () => { cancelled = true; clearTimeout(timer); };
+    }, [isCheckoutReturn, attempt]);
 
     useEffect(() => {
-        billingAPI.getStatus().then(setStatus).catch(() => {});
-    }, []);
-
-    useEffect(() => {
+        if (confirmation !== 'confirmed') return;
         if (countdown > 0) {
             const timer = setTimeout(() => setCountdown(countdown - 1), 1000);
             return () => clearTimeout(timer);
         } else {
             router.push('/dashboard');
         }
-    }, [countdown, router]);
+    }, [confirmation, countdown, router]);
+
+    if (confirmation !== 'confirmed') return (
+        <div className="min-h-screen bg-[#F8FAFC] flex items-start md:items-center justify-center p-4 pb-[calc(106px+env(safe-area-inset-bottom,0px))] md:pb-4">
+            <Card className="max-w-[500px] w-full bg-white border-0 shadow-[0_32px_64px_-16px_rgba(0,0,0,0.1)] rounded-[40px] p-8 md:p-12 text-center">
+                <div className="w-24 h-24 bg-gray-50 rounded-full flex items-center justify-center mx-auto mb-8">
+                    {confirmation === 'checking'
+                        ? <Loader2 className="w-12 h-12 text-gray-500 animate-spin" aria-hidden="true" />
+                        : <Clock className="w-12 h-12 text-gray-500" aria-hidden="true" />}
+                </div>
+                <div role="status" aria-live="polite">
+                    <h1 className="text-3xl font-bold text-gray-900 mb-4 tracking-tight">
+                        {confirmation === 'checking' ? 'Confirming your payment…'
+                            : confirmation === 'unconfirmed' ? 'We couldn’t confirm your payment yet' : 'No payment to confirm'}
+                    </h1>
+                    <p className="text-gray-600 mb-8 leading-relaxed">
+                        {confirmation === 'checking' ? 'This usually takes a few seconds.'
+                            : confirmation === 'unconfirmed'
+                                ? 'Your plan isn’t active yet. If you completed checkout, it can take a minute to update. Check again, or review your plan on the billing page.'
+                                : 'This page only confirms a checkout you just completed. Your current plan is on the billing page.'}
+                    </p>
+                </div>
+                {confirmation !== 'checking' && <div className="space-y-3">
+                    {confirmation === 'unconfirmed' && <Button
+                        onClick={() => { setConfirmation('checking'); setAttempt(value => value + 1); }}
+                        className="w-full h-14 bg-primary hover:bg-primary/90 text-white rounded-2xl font-semibold"
+                    >
+                        Check again
+                    </Button>}
+                    <Button
+                        onClick={() => router.push('/billing')}
+                        className="w-full h-14 bg-white border-2 border-gray-100 hover:bg-gray-50 text-gray-900 rounded-2xl font-semibold"
+                    >
+                        Go to billing
+                    </Button>
+                </div>}
+            </Card>
+        </div>
+    );
 
     return (
         <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-4">
@@ -58,11 +133,7 @@ const BillingSuccessContent = () => {
                 </h1>
                 
                 <p className="text-gray-600 mb-8 leading-relaxed">
-                    {status?.has_subscription ? (
-                        <>Your account is now on the <span className="font-bold text-gray-900">{status.plan_name}</span> &mdash; you can manage up to {status.property_limit} properties.</>
-                    ) : (
-                        <>Thank you for your subscription. Your plan is being activated and will be ready in a moment.</>
-                    )}
+                    {status && <>Your account is now on the <span className="font-bold text-gray-900">{status.plan_name}</span> &mdash; you can manage up to {status.property_limit} properties.</>}
                 </p>
 
                 <div className="space-y-4">
