@@ -38,3 +38,23 @@ export function clientStatus(p: ClientProperty, overdue: number | null, next: st
   return { tone: "green", label: "All good", fallback: true };
 }
 export const clientAddress = (p: ClientProperty) => [p.name, [p.city, p.state].filter(Boolean).join(", ") || p.location].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(" · ");
+
+const LIST_KEYS = ["q", "filter", "status", "state", "sort", "page"];
+/** The client list's search, filters and page, kept while a property is opened and edited. */
+export function listQuery(params: { get(name: string): string | null }): string {
+  const query = new URLSearchParams();
+  for (const key of LIST_KEYS) {
+    const value = params.get(key);
+    if (value) query.set(key, value);
+  }
+  return query.toString();
+}
+const withQuery = (path: string, query: string) => query ? `${path}?${query}` : path;
+/** `twoSided`: selected beside the client list; otherwise the property's own page. */
+export function propertyHref(id: string, list = "", twoSided = false): string {
+  if (!twoSided) return withQuery(`/manage-properties/${encodeURIComponent(id)}`, list);
+  const query = new URLSearchParams(list);
+  query.set("id", id);
+  return withQuery("/manage-properties", query.toString());
+}
+export const editPropertyHref = (id: string, list = "") => withQuery(`/manage-properties/${encodeURIComponent(id)}/edit`, list);

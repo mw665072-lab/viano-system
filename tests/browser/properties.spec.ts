@@ -207,8 +207,8 @@ test('URL filters, load more, panel retry and retained actions', async ({ page }
   await page.getByRole('alert').filter({ hasText: "Couldn't load systems" }).getByRole('button', { name: 'Retry' }).click();
   await expect(page.getByText('HVAC Unit 1', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Edit property', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Edit Property', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page).toHaveURL(/\/manage-properties\/p0\/edit$/);
+  await page.goto('/properties/p0?id=p0');
   await page.getByRole('button', { name: 'More actions', exact: true }).click();
   await page.getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(page.getByRole('heading', { name: /Delete Property/ })).toBeVisible();

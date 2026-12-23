@@ -12,6 +12,7 @@ import { initials } from "@/lib/properties-view"
 import { BrokerageHelp, BrokerageMemberCard, BrokeragePersonalPlan } from '@/components/billing/brokerage-member'
 import { useBrokerMembership } from '@/lib/use-broker-membership'
 import { BillingBanner } from "@/components/billing/billing-banner"
+import { PropertyLink } from "@/components/manage-properties/property-link"
 import { TOP_PLAN } from "@/components/billing/use-plan-upgrade"
 import { useSmsConsent } from "@/common/sms-consent/sms-consent-provider"
 import { useTheme } from "@/common/theme/theme-provider"
@@ -92,7 +93,7 @@ export function ProfileOverview({ profile, loading, error, retry, edit, verify, 
     const property = activity?.properties.find(p => p.property_id === item.property_id)
     const status = item.status.toLowerCase()
     const label = active.has(status) ? 'Processing' : status.charAt(0).toUpperCase() + status.slice(1)
-    return <li key={item.process_id}><span className="pf-mini-avatar">{initials(property?.client_name || property?.property_name || '')}</span><div><Link href={`/manage-properties/${item.property_id}`} className="pf-event">{property?.client_name || property?.property_name}{property?.client_name || property?.property_name ? ' · ' : ''}Property processing</Link>{item.process_start && <p className="pf-date">{new Date(item.process_start).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</p>}</div><Badge status={status}>{label}</Badge></li>
+    return <li key={item.process_id}><span className="pf-mini-avatar">{initials(property?.client_name || property?.property_name || '')}</span><div><PropertyLink propertyId={item.property_id} className="pf-event">{property?.client_name || property?.property_name}{property?.client_name || property?.property_name ? ' · ' : ''}Property processing</PropertyLink>{item.process_start && <p className="pf-date">{new Date(item.process_start).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</p>}</div><Badge status={status}>{label}</Badge></li>
   })}</ul>
   const row = (label: string, action: () => void, extra?: ReactNode, danger = false) => <button className={`pf-row ${danger ? 'pf-danger' : ''}`} onClick={action}><span>{label}</span>{extra}<ChevronRight size={17} aria-hidden="true" /></button>
   const accountRows = <>{row('Notification settings', () => { document.getElementById('text-alerts')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); document.getElementById('profile-sms')?.focus() })}{row('Change password', () => router.push('/forgot-password'))}{row('Log out', () => { clearAuth(); router.push('/login') }, undefined, true)}</>
