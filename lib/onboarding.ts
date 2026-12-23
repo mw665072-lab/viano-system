@@ -32,12 +32,14 @@ export interface InterestSearch { catalog_version: string; total: number; items:
 export interface DraftForm extends Identity { reviewed_systems: ReviewedSystem[]; improvements: Improvement[]; credits: Credits; interests: Interest[] }
 export type DraftPatch = Partial<DraftForm> & { expected_revision: number }
 export interface OnboardingJob {
-    job_id: string; property_id: string; document_id: string | null; kind: 'extraction' | 'processing';
+    job_id: string; property_id: string; document_id: string | null; kind: 'extraction' | 'processing' | 'rebuild';
     status: 'pending' | 'running' | 'completed' | 'failed' | 'retried'; progress: number; attempts: number;
     error: string | null; retryable: boolean;
-    result: { identity?: Partial<Identity>; system_suggestions?: ReviewedSystem[]; original_filename?: string; process_id?: string; system_count?: number };
+    result: { identity?: Partial<Identity>; system_suggestions?: ReviewedSystem[]; original_filename?: string; process_id?: string; system_count?: number;
+        summary?: { systems_updated: number; systems_added: number; systems_kept: number; systems_removed: number; messages_replaced: number; messages_planned: number } };
 }
-export interface DraftDocument { document_id: string; filename: string; doc_type: string; storage_status: string }
+/** `is_new`: uploaded after the current timeline was built, so it can rebuild it. */
+export interface DraftDocument { document_id: string; filename: string; doc_type: string; storage_status: string; is_new?: boolean }
 export interface DraftReview {
     property_id: string; is_draft: boolean; revision: number; identity: Identity;
     reviewed_systems: ReviewedSystem[]; improvements: Improvement[]; credits: Credits; interests: Interest[];
@@ -62,6 +64,9 @@ export const label = (value: string) => value.split('_').map(word => word === 'h
 const pick = <T extends object, K extends keyof T>(value: T, keys: readonly K[]): Pick<T, K> => Object.fromEntries(keys.filter(key => key in value).map(key => [key, value[key]])) as Pick<T, K>
 const SYSTEM_KEYS = ['system_key', 'system_type', 'name', 'brand', 'age_at_inspection', 'source_document_id', 'mfg_year', 'inspection_condition', 'inspection_status', 'age_basis', 'extraction_details'] as const
 const IMPROVEMENT_KEYS = ['improvement_id', 'category', 'work_type', 'scope', 'system_key', 'installed_year', 'roof_type', 'description', 'notes', 'estimated_value', 'currency', 'claimed_added_useful_life_years', 'source_document_id'] as const
+/** Only the category was chosen: nothing would be lost by unselecting it. */
+export const isBlankImprovement = (row: Improvement) => row.work_type === 'unknown'
+    && IMPROVEMENT_KEYS.every(key => ['improvement_id', 'category', 'work_type', 'currency'].includes(key) || row[key] == null || row[key] === '')
 const INTEREST_KEYS = ['category_id', 'node_id', 'custom_text', 'parent_id', 'affiliation', 'pet_name'] as const
 const IDENTITY_KEYS = ['client_name', 'address', 'city', 'state', 'zip_code', 'inspection_date', 'last_sale_price', 'last_sale_date'] as const
 
@@ -93,6 +98,14 @@ export function buildDraftPatch(form: DraftForm, baseline: DraftReview): DraftPa
         .filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(before[key as keyof DraftForm]))) }
 }
 export const hasDraftEdits = (form: DraftForm, baseline: DraftReview) => Object.keys(buildDraftPatch(form, baseline)).length > 1
+
+/** The sections that stay editable once a property is confirmed. */
+export type DetailsPatch = { expected_revision: number } & Partial<Pick<DraftForm, 'improvements' | 'credits' | 'interests'>>
+export function buildDetailsPatch(form: DraftForm, baseline: DraftReview): DetailsPatch {
+    return pick(buildDraftPatch(form, baseline), ['expected_revision', 'improvements', 'credits', 'interests']) as DetailsPatch
+}
+/** The build behind the current or upcoming timeline; a retried one is replaced by its retry. */
+export const latestTimelineJob = (review: DraftReview) => review.jobs.filter(job => job.kind !== 'extraction' && job.status !== 'retried').at(-1)
 
 /** Explicit conflict resolution: reapply only the agent's changed fields to the latest draft. */
 export function rebaseDraft(form: DraftForm, baseline: DraftReview, latest: DraftReview): DraftForm {

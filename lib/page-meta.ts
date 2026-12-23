@@ -73,6 +73,7 @@ export function pageMetaFor(pathname: string, searchParams?: { get(name: string)
     if (route === "/manage-properties/add-properties" && searchParams?.get("draft")) {
         return { ...PAGES[route], title: "Review Property", breadcrumb: [{ ...MANAGE_PROPERTIES, href: "/manage-properties?status=Draft" }] }
     }
+    if (/^\/manage-properties\/[^/]+\/edit$/.test(pathname)) return { title: "Edit Property", breadcrumb: [MANAGE_PROPERTIES] }
     return PAGES[route]
 }
 

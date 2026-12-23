@@ -114,16 +114,19 @@ test('upload uses multipart JWT and exact returned IDs, attaching second reports
     assert.equal(call.body.get('file').name, 'report.pdf'); assert.equal(f.calls.length, 1)
 })
 
-test('create, patch, confirm and interest updates use the new contracts without starting another process', async () => {
-    const f = fixture(Array.from({ length: 4 }, () => ({ body: {} })))
+test('create, patch, confirm, later edits and rebuilds use the new contracts without starting another process', async () => {
+    const f = fixture(Array.from({ length: 5 }, () => ({ body: {} })))
     const api = f.load('lib/api.ts').onboardingAPI
     await api.create(); await api.save('p/id', { expected_revision: 3, client_name: 'Edited' })
     await api.confirm('p/id', { expected_revision: 4, confirm_conflict: true })
-    await api.updateInterests('p/id', 5, [])
-    assert.deepEqual(f.calls.map(call => call.method), ['POST', 'PATCH', 'POST', 'PUT'])
+    await api.updateDetails('p/id', { expected_revision: 5, interests: [] })
+    await api.rebuildTimeline('p/id', 6, ['doc'], '2026-11-20')
+    assert.deepEqual(f.calls.map(call => call.method), ['POST', 'PATCH', 'POST', 'PATCH', 'POST'])
     assert.match(f.calls[0].url, /\/drafts$/); assert.match(f.calls[1].url, /p%2Fid\/draft$/)
     assert.deepEqual(JSON.parse(f.calls[2].body), { expected_revision: 4, confirm_conflict: true })
-    assert.deepEqual(JSON.parse(f.calls[3].body), { expected_revision: 5, interests: [] })
+    assert.match(f.calls[3].url, /p%2Fid\/details$/); assert.deepEqual(JSON.parse(f.calls[3].body), { expected_revision: 5, interests: [] })
+    assert.match(f.calls[4].url, /p%2Fid\/rebuild-timeline$/)
+    assert.deepEqual(JSON.parse(f.calls[4].body), { expected_revision: 6, document_ids: ['doc'], inspection_date: '2026-11-20' })
     assert.ok(f.calls.every(call => !call.url.includes('/process/')))
 })
 

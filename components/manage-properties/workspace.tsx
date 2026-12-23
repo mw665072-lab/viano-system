@@ -9,6 +9,7 @@ import { todayISO, shiftMonth } from "@/lib/outreach-dates";
 import { clientAddress, clientStatus, initials, overdueCount, setupStatuses, shortDate, type ClientProperty } from "@/lib/properties-view";
 import type { CMAResponse } from "@/lib/api";
 import { Sheet, Chip, PanelError } from "./workspace-ui";
+import { isTwoSided } from "./property-link";
 import { PersonRowsSkeleton, PropertyDetailSkeleton } from "@/components/skeletons/pages"
 import "./workspace.css";
 const sorts = [["next", "Next message"], ["name", "Name A–Z"], ["recent", "Recently added"], ["value", "Home value"]];
@@ -142,7 +143,7 @@ export function PropertiesWorkspace({ properties, selectedId, isLoading, error, 
       aria-current={p.id === selectedId ? "true" : undefined}
       className="property-row"
       onClick={e => {
-        if (window.matchMedia("(min-width:1100px)").matches && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+        if (isTwoSided() && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
           e.preventDefault();
           update({ id: p.id });
         }

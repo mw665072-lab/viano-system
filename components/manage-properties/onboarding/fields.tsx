@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from 'react'
 import { Check, FileText, Home, Info, Lock, Plus, Trophy, Wrench, X } from 'lucide-react'
 import { Input } from '@/components/ui/input'
-import { label, SYSTEM_TYPES, type DraftForm, type DraftReview, type ReviewedSystem, type Improvement } from '@/lib/onboarding'
+import { isBlankImprovement, label, SYSTEM_TYPES, type DraftForm, type DraftReview, type ReviewedSystem, type Improvement } from '@/lib/onboarding'
 
 export const selectClass = 'w-full h-11 rounded-xl border border-gray-200 dark:border-white/15 bg-white dark:bg-[#202020] px-3 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#E8730A]/30 focus:border-[#E8730A] disabled:opacity-60'
 export const inputClass = 'h-11 rounded-xl border-gray-200 dark:border-white/15 bg-white dark:bg-[#202020] focus-visible:ring-2 focus-visible:ring-[#E8730A]/30 focus-visible:border-[#E8730A]'
@@ -120,15 +120,25 @@ const sentence = (value: string) => value === 'hvac' ? 'HVAC' : label(value).cha
 
 export function ImprovementFields({ form, review, change }: { form: DraftForm; review: DraftReview; change: (patch: Partial<DraftForm>) => void }) {
     const unitsFor = (category: string) => form.reviewed_systems.filter(s => s.system_type.startsWith('roof_') ? category === 'roof' : s.system_type === 'water_heater_tankless' ? category === 'water_heater' : s.system_type === category)
-    const [open, setOpen] = useState<Improvement['category'] | null>(null)
+    const [open, setOpenOnly] = useState<Improvement['category'] | null>(null)
+    const [asking, setAsking] = useState(false)   // whether to remove what is filled in for the open category
+    const setOpen = (category: Improvement['category'] | null) => { setOpenOnly(category); setAsking(false) }
     const update = (index: number, patch: Partial<Improvement>) => change({ improvements: form.improvements.map((row, i) => i === index ? { ...row, ...patch } : row) })
     const add = (category: Improvement['category']) => { change({ improvements: [...form.improvements, { category, work_type: 'unknown', currency: 'USD' }] }); setOpen(category) }
     const rowsFor = (category: Improvement['category']) => form.improvements.map((row, index) => ({ row, index })).filter(item => item.row.category === category)
     const tiles = form.improvements.some(row => row.category === 'other') ? [...TILES, 'other' as const] : TILES
     const dated = form.improvements.filter(row => row.installed_year != null).length
     const tileClick = (category: Improvement['category']) => {
-        if (!rowsFor(category).length) { if (form.improvements.length < 100) add(category) }
-        else setOpen(current => current === category ? null : category)
+        const rows = rowsFor(category)
+        if (!rows.length) { if (form.improvements.length < 100) add(category) }
+        else if (rows.every(item => isBlankImprovement(item.row))) clear(category)
+        else if (open !== category) setOpen(category)
+        else if (asking) setOpen(null)
+        else setAsking(true)
+    }
+    const clear = (category: Improvement['category']) => {
+        change({ improvements: form.improvements.filter(row => row.category !== category) })
+        if (open === category) setOpen(null)
     }
     const remove = (index: number) => {
         const category = form.improvements[index].category
@@ -173,8 +183,18 @@ export function ImprovementFields({ form, review, change }: { form: DraftForm; r
         {open && rowsFor(open).length > 0 && <div className="rounded-2xl border border-orange-200 dark:border-orange-500/30 bg-orange-50/40 dark:bg-orange-500/5 p-4 space-y-4">
             <div className="flex items-center justify-between gap-3">
                 <h3 className="text-sm font-semibold text-gray-900 dark:text-white">{sentence(open)} details</h3>
-                <button type="button" className="text-sm font-medium text-gray-500 hover:text-gray-800 dark:hover:text-gray-200" onClick={() => setOpen(null)}>Done</button>
+                <div className="flex items-center gap-4">
+                    <button type="button" className="text-sm font-medium text-red-600 hover:underline dark:text-red-400" onClick={() => rowsFor(open).every(item => isBlankImprovement(item.row)) ? clear(open) : setAsking(true)}>Remove {sentence(open)}</button>
+                    <button type="button" className="text-sm font-medium text-gray-500 hover:text-gray-800 dark:hover:text-gray-200" onClick={() => setOpen(null)}>Done</button>
+                </div>
             </div>
+            {asking && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
+                <p>Unselect {sentence(open)}? The details below will be removed.</p>
+                <div className="flex flex-wrap gap-2">
+                    <button type="button" className={`${actionClass} text-red-600 dark:text-red-400`} onClick={() => clear(open)}>Yes, remove</button>
+                    <button type="button" className={actionClass} onClick={() => setAsking(false)}>Keep it</button>
+                </div>
+            </div>}
             {rowsFor(open).map(({ row, index }, n) => <div key={row.improvement_id ?? index} className={`space-y-3 ${n ? 'border-t border-orange-100 dark:border-white/10 pt-4' : ''}`}>
                 <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
                     <Field title="Installation / work year"><Input className={inputClass} type="number" min="1800" max={new Date().getFullYear()} step="1" value={row.installed_year ?? ''} placeholder="Unknown" onChange={e => update(index, { installed_year: e.target.value === '' ? null : Number(e.target.value) })} /></Field>
@@ -191,7 +211,7 @@ export function ImprovementFields({ form, review, change }: { form: DraftForm; r
                 <Field title="Private notes"><textarea className={`${selectClass} h-auto py-2`} value={row.notes ?? ''} maxLength={4000} rows={2} onChange={e => update(index, { notes: e.target.value || null })} /></Field>
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <p className="text-xs text-gray-500">Repairs, partial replacements, estimated values and claimed life extensions do not change age or valuation rules.</p>
-                    <button type="button" className={`${actionClass} text-red-600 dark:text-red-400`} onClick={() => remove(index)}>Remove improvement</button>
+                    {rowsFor(open).length > 1 && <button type="button" className={`${actionClass} text-red-600 dark:text-red-400`} onClick={() => remove(index)}>Remove this entry</button>}
                 </div>
             </div>)}
             <button type="button" className="text-sm font-medium text-[#C45F08] dark:text-orange-300 hover:underline" disabled={form.improvements.length >= 100} onClick={() => add(open)}>+ Add another {sentence(open).toLowerCase()} entry</button>

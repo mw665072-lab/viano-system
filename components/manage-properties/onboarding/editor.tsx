@@ -2,15 +2,19 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
+import { listQuery, propertyHref } from '@/lib/properties-view'
+import { isTwoSided, PropertyLink } from '../property-link'
 import { ApiError, documentAPI, getFriendlyErrorMessage, onboardingAPI } from '@/lib/api'
 import { resolvePlanLimitAction, type LimitAction } from '@/lib/property-quota'
-import { buildDraftPatch, formFromReview, hasDraftEdits, inputFields, jobIsActive, label, rebaseDraft, validateDraft, validatePdf, type DraftForm, type DraftReview, type DocumentKind } from '@/lib/onboarding'
+import { buildDetailsPatch, buildDraftPatch, formFromReview, hasDraftEdits, inputFields, jobIsActive, label, rebaseDraft, validateDraft, validatePdf, type DraftForm, type DraftReview, type DocumentKind } from '@/lib/onboarding'
 import { ArrowLeft, Cpu, FileText, Loader2, Lock, RefreshCw, Trash2 } from 'lucide-react'
 import { PlanLimitNotice } from '@/components/billing/plan-limit-notice'
 import { IdentityFields, ImprovementFields, SystemFields, Section, Field, Badge, actionClass, primaryClass, selectClass } from './fields'
 import { InterestFields } from './interests'
 import { JobStatus } from './jobs'
+import { NewReport } from './new-report'
+import { EditPropertySkeleton } from '@/components/skeletons/pages'
 import { OnboardingProgress } from './shell'
 import { PendingReplacements } from './replacements'
 
@@ -31,7 +35,11 @@ function describe(value: unknown): string {
     return String(value)
 }
 
-export function OnboardingEditor({ propertyId }: { propertyId: string }) {
+const backClass = 'lg:hidden inline-flex items-center gap-1.5 text-sm font-medium text-gray-500 hover:text-gray-800 dark:hover:text-gray-200'
+
+/** `editing`: opened for a confirmed property, so the wait and any error look like that page. */
+export function OnboardingEditor({ propertyId, editing = false }: { propertyId: string; editing?: boolean }) {
+    const list = listQuery(useSearchParams())
     const [result, setResult] = useState<{ review?: DraftReview; error?: unknown } | null>(null)
     const [version, setVersion] = useState(0)
     const [enabling, setEnabling] = useState(false)
@@ -40,6 +48,8 @@ export function OnboardingEditor({ propertyId }: { propertyId: string }) {
     useEffect(() => {
         let live = true
         onboardingAPI.review(propertyId).then(review => { if (live) setResult({ review }) })
+            // A property confirmed in the earlier flow opens for editing with its saved wins.
+            .catch(error => detailOf(error).code === 'legacy_confirmed' ? onboardingAPI.enable(propertyId).then(review => { if (live) setResult({ review }) }) : Promise.reject(error))
             .catch(error => { if (live) setResult({ error }) })
         return () => { live = false }
     }, [propertyId, version])
@@ -52,18 +62,20 @@ export function OnboardingEditor({ propertyId }: { propertyId: string }) {
         finally { if (alive.current) setEnabling(false) }
     }
     if (result?.review) return <DraftEditor key={propertyId} initial={result.review} />
+    if (!result && editing) return <EditPropertySkeleton />
     return <div className="min-h-full bg-[#F8F9FB] dark:bg-[#0f0f0f] p-4 sm:p-6 md:pt-8 md:px-[56px] space-y-5">
         {/* On desktop the shared page header already has the back arrow. */}
-        <Link href="/manage-properties?status=Draft" className="lg:hidden inline-flex items-center gap-1.5 text-sm font-medium text-gray-500 hover:text-gray-800 dark:hover:text-gray-200"><ArrowLeft className="w-4 h-4" />Back to saved drafts</Link>
-        <Section icon={<FileText />} title={legacy ? 'Continue reviewing this draft' : 'Property review'}>
+        {editing ? <PropertyLink propertyId={propertyId} list={list} className={backClass}><ArrowLeft className="w-4 h-4" />Back to property</PropertyLink>
+                        : <Link href="/manage-properties?status=Draft" className={backClass}><ArrowLeft className="w-4 h-4" />Back to saved drafts</Link>}
+        <Section icon={<FileText />} title={legacy ? 'Continue reviewing this draft' : editing ? 'Edit property' : 'Property review'}>
             {!result && <div role="status" aria-label="Loading your saved draft" className="space-y-3">{[0, 1, 2].map(i => <div key={i} className="h-11 rounded-xl bg-gray-100 dark:bg-white/5 animate-pulse" />)}</div>}
-            {legacy ? <><p className="text-sm text-gray-500">This draft was created with the previous form. Continue to review its saved facts and previous notes in the updated form. No missing installation dates will be inferred.</p><button type="button" className={primaryClass} disabled={enabling} onClick={() => void enable()}>{enabling ? 'Opening review…' : 'Continue with updated review'}</button></> : result?.error ? <><p role="alert" className="text-sm text-red-600">{errorText(result.error)}</p><button type="button" className={actionClass} onClick={() => setVersion(v => v + 1)}>Retry loading draft</button></> : null}
+            {legacy ? <><p className="text-sm text-gray-500">This draft was created with the previous form. Continue to review its saved facts and previous notes in the updated form. No missing installation dates will be inferred.</p><button type="button" className={primaryClass} disabled={enabling} onClick={() => void enable()}>{enabling ? 'Opening review…' : 'Continue with updated review'}</button></> : result?.error ? <><p role="alert" className="text-sm text-red-600">{errorText(result.error)}</p><button type="button" className={actionClass} onClick={() => setVersion(v => v + 1)}>{editing ? 'Try again' : 'Retry loading draft'}</button></> : null}
         </Section>
     </div>
 }
 
 function DraftEditor({ initial }: { initial: DraftReview }) {
-    const router = useRouter()
+    const router = useRouter(), list = listQuery(useSearchParams())
     const [review, setReview] = useState(initial), [baseline, setBaseline] = useState(initial)
     const [form, setForm] = useState(() => formFromReview(initial))
     const session = useRef({ form: formFromReview(initial), baseline: initial })
@@ -80,6 +92,20 @@ function DraftEditor({ initial }: { initial: DraftReview }) {
     const alive = useRef(true), readEpoch = useRef(0), refreshAfter = useRef(false)
     const dirty = hasDraftEdits(form, baseline)
     const propertyId = initial.property_id
+    /** Opened after confirming: only what can still change is shown. */
+    const editing = !initial.is_draft
+    // "Add a new inspection report" links to the last section, which only exists once the property has loaded
+    // and moves down as the interests above it load. Stay on it until the user does something.
+    useEffect(() => {
+        const section = window.location.hash === '#new-report' ? document.getElementById('new-report') : null
+        if (!section?.parentElement) return
+        const observer = new ResizeObserver(() => section.scrollIntoView({ block: 'start' }))
+        const stop = () => observer.disconnect()
+        const events = ['wheel', 'touchstart', 'pointerdown', 'keydown']
+        observer.observe(section.parentElement)
+        events.forEach(name => window.addEventListener(name, stop, { once: true, passive: true }))
+        return () => { stop(); events.forEach(name => window.removeEventListener(name, stop)) }
+    }, [])
     useEffect(() => { alive.current = true; return () => { alive.current = false; readEpoch.current += 1 } }, [])
 
     const adopt = useCallback((next: DraftReview, values = formFromReview(next)) => {
@@ -158,13 +184,13 @@ function DraftEditor({ initial }: { initial: DraftReview }) {
         if (!hasDraftEdits(current.form, current.baseline)) return current.baseline
         const next = current.baseline.is_draft
             ? await onboardingAPI.save(propertyId, buildDraftPatch(current.form, current.baseline))
-            : await onboardingAPI.updateInterests(propertyId, current.baseline.revision, inputFields(current.form).interests)
+            : await onboardingAPI.updateDetails(propertyId, buildDetailsPatch(current.form, current.baseline))
         adopt(next)
         return next
     }
     const save = async (exit = false) => {
         if (conflict || needsReload || !begin()) return
-        try { await persist(); if (alive.current) { setNotice('Changes saved.'); if (exit) router.push('/manage-properties') } }
+        try { await persist(); if (alive.current) { setNotice('Changes saved.'); if (exit) router.push(editing ? propertyHref(propertyId, list, isTwoSided()) : '/manage-properties') } }
         catch (err) { await failed(err) }
         finally { end() }
     }
@@ -202,6 +228,25 @@ function DraftEditor({ initial }: { initial: DraftReview }) {
         } catch (err) { await failed(err); refreshAfter.current = true }
         finally { end() }
     }
+    const uploadReports = async (chosen: { file: File; kind: DocumentKind }[]) => {
+        if (conflict || needsReload || !begin()) return false
+        try {
+            for (const { file } of chosen) { const problem = validatePdf(file); if (problem) throw new Error(problem) }
+            await persist()
+            for (const { file, kind: reportKind } of chosen) await onboardingAPI.upload(file, reportKind, propertyId)
+            adopt(await onboardingAPI.review(propertyId))
+            return true
+        } catch (err) { await failed(err); refreshAfter.current = true; return false }
+        finally { end() }
+    }
+    const buildTimeline = async (documentIds: string[], inspectionDate: string) => {
+        if (conflict || needsReload || !begin()) return
+        try {
+            const saved = await persist()
+            adopt(await onboardingAPI.rebuildTimeline(propertyId, saved.revision, documentIds, inspectionDate))
+        } catch (err) { await failed(err) }
+        finally { end() }
+    }
     const retry = async (jobId: string) => {
         if (conflict || needsReload || !begin()) return
         try {
@@ -213,9 +258,9 @@ function DraftEditor({ initial }: { initial: DraftReview }) {
         } catch (err) { await failed(err) }
         finally { end() }
     }
-    const removeDocument = async () => {
-        if (!deleteId || conflict || needsReload || !begin()) return
-        try { await persist(); await documentAPI.delete(propertyId, deleteId); adopt(await onboardingAPI.review(propertyId)); if (alive.current) setDeleteId(null) }
+    const removeDocument = async (documentId = deleteId) => {
+        if (!documentId || conflict || needsReload || !begin()) return
+        try { await persist(); await documentAPI.delete(propertyId, documentId); adopt(await onboardingAPI.review(propertyId)); if (alive.current) setDeleteId(null) }
         catch (err) { await failed(err) }
         finally { end() }
     }
@@ -226,15 +271,16 @@ function DraftEditor({ initial }: { initial: DraftReview }) {
         attachInput.current?.click()
     }
     const blocked = busy || !!conflict || needsReload
-    const status = busy ? 'Saving…' : dirty ? 'Unsaved changes' : review.is_draft ? 'All changes saved' : 'Property confirmed'
+    const status = busy ? 'Saving…' : dirty ? 'Unsaved changes' : review.is_draft ? 'All changes saved' : editing ? 'All changes saved' : 'Property confirmed'
     return <div className="onboarding-editor flex flex-col">
         <div className="onboarding-editor-content flex-1 space-y-5">
-            <OnboardingProgress step={review.is_draft ? 2 : 3} />
+            {!editing && <OnboardingProgress step={review.is_draft ? 2 : 3} />}
             <div className="flex flex-wrap items-start lg:items-center justify-between gap-3">
                 <div className="min-w-0">
                     {/* On desktop the shared page header shows the back arrow and title, so only the status line stays visible. */}
-                    <Link href="/manage-properties?status=Draft" className="lg:hidden inline-flex items-center gap-1.5 text-sm font-medium text-gray-500 hover:text-gray-800 dark:hover:text-gray-200"><ArrowLeft className="w-4 h-4" />Back to properties</Link>
-                    <h1 className="mt-2 lg:sr-only text-2xl sm:text-[28px] font-bold text-gray-900 dark:text-white">{review.is_draft ? 'Review property' : 'Property confirmed'}</h1>
+                    {editing ? <PropertyLink propertyId={propertyId} list={list} className={backClass}><ArrowLeft className="w-4 h-4" />Back to property</PropertyLink>
+                        : <Link href="/manage-properties?status=Draft" className={backClass}><ArrowLeft className="w-4 h-4" />Back to properties</Link>}
+                    <h1 className="mt-2 lg:sr-only text-2xl sm:text-[28px] font-bold text-gray-900 dark:text-white">{review.is_draft ? 'Review property' : editing ? 'Edit property' : 'Property confirmed'}</h1>
                     <p className="mt-1 lg:mt-0 text-sm text-gray-500 dark:text-gray-400 break-words">{[form.address, form.city, form.state].filter(Boolean).join(', ') || 'New property'}
                         <span className={`ml-2 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${dirty ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'}`}>{status}</span></p>
                 </div>
@@ -250,8 +296,13 @@ function DraftEditor({ initial }: { initial: DraftReview }) {
             {limit && <PlanLimitNotice action={limit} message="Your current plan does not allow confirmation of this property." note="Your reviewed edits are saved. You can return after resolving the plan limit." onPlanChanged={() => { setLimit(null); void refresh() }} />}
             {takeover && <Section title="This property has an existing agent plan"><p className="text-sm">{takeover.message}</p><p className="text-sm text-gray-500">Confirming a newer inspection transfers the property and ends the previous agent’s active plan. Previously scheduled texts may still send.</p><div className="flex flex-wrap gap-3">{takeover.allowed && <button type="button" className={primaryClass} disabled={blocked} onClick={() => void confirm(true)}>Confirm newer inspection & transfer</button>}<button type="button" className={actionClass} onClick={() => setTakeover(null)}>Keep reviewing</button></div></Section>}
             {!review.is_draft && <PendingReplacements propertyId={propertyId} review={review} onResolved={next => adopt(next)} />}
-            {review.jobs.length > 0 && <Section icon={<Cpu />} title={review.is_draft ? 'Document processing' : 'Reminder processing'} description={review.is_draft ? 'Reading the client details from the report. Work continues even if you leave this page; you can also enter them manually.' : 'Viano reads the systems from the reports and plans the reminders in the background. You can leave this page.'}>{review.jobs.filter(job => job.status !== 'retried').map(job => <JobStatus key={job.job_id} job={job} onSettled={() => void refresh()} onRetry={id => void retry(id)} disabled={blocked} />)}</Section>}
-            <fieldset disabled={busy} className="space-y-5 min-w-0">
+            {!editing && review.jobs.length > 0 && <Section icon={<Cpu />} title={review.is_draft ? 'Document processing' : 'Reminder processing'} description={review.is_draft ? 'Reading the client details from the report. Work continues even if you leave this page; you can also enter them manually.' : 'Viano reads the systems from the reports and plans the reminders in the background. You can leave this page.'}>{review.jobs.filter(job => job.status !== 'retried').map(job => <JobStatus key={job.job_id} job={job} onSettled={() => void refresh()} onRetry={id => void retry(id)} disabled={blocked} />)}</Section>}
+            {editing ? <fieldset disabled={busy} className="space-y-5 min-w-0">
+                <ImprovementFields form={form} review={review} change={change} />
+                <InterestFields values={form.interests} onChange={values => change({ interests: values })} />
+                <NewReport review={review} busy={busy || !!conflict || needsReload} onUpload={uploadReports} onBuild={(ids, date) => void buildTimeline(ids, date)}
+                    onRetry={id => void retry(id)} onRemove={id => void removeDocument(id)} onSettled={() => void refresh()} />
+            </fieldset> : <fieldset disabled={busy} className="space-y-5 min-w-0">
                 <fieldset disabled={!review.is_draft} className="space-y-5 min-w-0">
                     <IdentityFields form={form} review={review} change={change} onUploadPdf={review.is_draft && review.documents.length === 0 ? openAttach : undefined} />
                     <ImprovementFields form={form} review={review} change={change} />
@@ -277,8 +328,8 @@ function DraftEditor({ initial }: { initial: DraftReview }) {
                     </Section>
                 </fieldset>
                 <InterestFields values={form.interests} onChange={values => change({ interests: values })} />
-            </fieldset>
-            {review.system_preview.length > 0 && <Section title="Saved system preview" description="This reflects saved facts. Save your latest edits to update the preview."><div className="space-y-2">{review.system_preview.map(system => <p key={system.system_key} className="text-sm">{label(system.system_type)} {system.name} · {system.current_age == null ? 'Age unknown' : `Approximately ${Math.round(system.current_age * 10) / 10} years old`}{system.age_anchor_precision === 'year' ? ' · Based on installation year' : ''}</p>)}</div></Section>}
+            </fieldset>}
+            {!editing && review.system_preview.length > 0 && <Section title="Saved system preview" description="This reflects saved facts. Save your latest edits to update the preview."><div className="space-y-2">{review.system_preview.map(system => <p key={system.system_key} className="text-sm">{label(system.system_type)} {system.name} · {system.current_age == null ? 'Age unknown' : `Approximately ${Math.round(system.current_age * 10) / 10} years old`}{system.age_anchor_precision === 'year' ? ' · Based on installation year' : ''}</p>)}</div></Section>}
         </div>
         {review.is_draft && review.jobs.some(job => job.kind === 'extraction' && job.status === 'failed') && <div className="onboarding-editor-content !pt-0">
             <div role="alert" className="onboarding-error">
@@ -299,11 +350,13 @@ function DraftEditor({ initial }: { initial: DraftReview }) {
                 <p className="hidden lg:flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400"><Lock className="w-4 h-4 flex-shrink-0" />Interests drive outreach suggestions only. They never affect listings or pricing.</p>
                 <span role="status" className="text-sm text-gray-500 dark:text-gray-400 lg:sr-only">{status}</span>
                 <div className="flex flex-wrap items-center gap-2 ml-auto">
-                    <button type="button" className="rounded-xl px-3 py-2.5 text-sm font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/10 disabled:opacity-50" disabled={blocked} onClick={() => void save()}>{busy && <Loader2 className="inline w-4 h-4 mr-1 animate-spin" />}{review.is_draft ? 'Save draft' : 'Save interests'}</button>
-                    <button type="button" className="rounded-xl px-3 py-2.5 text-sm font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/10 disabled:opacity-50" disabled={blocked} onClick={() => void save(true)}>Save & exit</button>
+                    {/* While editing a confirmed property, saving is the main action until nothing is left to save. */}
+                    <button type="button" className={editing && dirty ? `${primaryClass} px-6 py-3` : 'rounded-xl px-3 py-2.5 text-sm font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/10 disabled:opacity-50'} disabled={blocked || (editing && !dirty)} onClick={() => void save()}>{busy && <Loader2 className="inline w-4 h-4 mr-1 animate-spin" />}{review.is_draft ? 'Save draft' : 'Save changes'}</button>
+                    <button type="button" className="rounded-xl px-3 py-2.5 text-sm font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/10 disabled:opacity-50" disabled={blocked || (editing && !dirty)} onClick={() => void save(true)}>Save & exit</button>
                     {review.is_draft
                         ? <button type="button" className={`${primaryClass} px-6 py-3`} disabled={blocked || activeExtractions || !!takeover} onClick={() => void confirm()}>{activeExtractions ? 'Waiting for extraction…' : 'Confirm Property'}</button>
-                        : <Link href="/manage-properties" className={`${primaryClass} px-6 py-3`}>View properties</Link>}
+                        : !editing ? <Link href="/manage-properties" className={`${primaryClass} px-6 py-3`}>View properties</Link>
+                            : !dirty && <PropertyLink propertyId={propertyId} list={list} className={`${primaryClass} px-6 py-3`}>Back to property</PropertyLink>}
                 </div>
             </div>
         </div>
