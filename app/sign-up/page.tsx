@@ -1,6 +1,7 @@
 import { Suspense } from 'react'
+import AgentAuthShell from '@/components/auth/agent-auth-shell'
 import SignupFlow from '@/components/auth/signup-flow'
 
 export default function Page() {
-  return <Suspense fallback={<p role="status">Loading signup…</p>}><SignupFlow /></Suspense>
+  return <Suspense fallback={<AgentAuthShell signup><p role="status">Loading signup…</p></AgentAuthShell>}><SignupFlow /></Suspense>
 }

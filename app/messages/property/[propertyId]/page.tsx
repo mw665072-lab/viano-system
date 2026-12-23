@@ -2,6 +2,7 @@
 
 import React, { Suspense, useEffect } from "react"
 import { useParams, useRouter, useSearchParams } from "next/navigation"
+import { MessagesSkeleton } from "@/components/skeletons/messages"
 
 /**
  * Old per-property URL: /messages/property/{id}?month=…[&item=…]. Properties now open in the
@@ -28,7 +29,7 @@ function RedirectToPanel() {
 
 export default function PropertyMessagesRedirect() {
   return (
-    <Suspense fallback={<div className="h-full bg-[#F8F9FB] dark:bg-[#0f0f0f]" />}>
+    <Suspense fallback={<MessagesSkeleton />}>
       <RedirectToPanel />
     </Suspense>
   )

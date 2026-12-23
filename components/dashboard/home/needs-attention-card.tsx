@@ -3,7 +3,8 @@
 import { AlertCircle, CheckCircle2 } from "lucide-react"
 import { useRequiringAction } from "@/lib/dashboard-data"
 import { attentionItems, attentionProperties, systemsOverdueLabel } from "@/lib/dashboard-view"
-import { ButtonLink, CardError, CountChip, DashCard, IconSquare, LoadingLabel, Skeleton, ViewAllLink } from "./ui"
+import { ButtonLink, CardError, CountChip, DashCard, IconSquare, ViewAllLink } from "./ui"
+import { AttentionRowsSkeleton } from "@/components/skeletons/dashboard"
 
 const VIEW_ALL = "/requiring-action"
 const DESKTOP_ITEMS = 4
@@ -41,16 +42,7 @@ export function NeedsAttentionCard({ className = "" }: { className?: string }) {
       </div>
 
       {request.isLoading ? (
-        <div aria-busy="true" className="mt-4 divide-y divide-surface-border">
-          <LoadingLabel>homes that need attention</LoadingLabel>
-          {Array.from({ length: DESKTOP_ITEMS }).map((_, index) => (
-            <div key={index} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-4 py-4">
-              <div className="space-y-1.5"><Skeleton className="h-4 w-4/5" /><Skeleton className="h-3 w-3/5" /></div>
-              <div className="space-y-1.5"><Skeleton className="h-4 w-4/5" /><Skeleton className="h-3 w-2/5" /></div>
-              <Skeleton className="h-9 w-32 rounded-[12px]" />
-            </div>
-          ))}
-        </div>
+        <AttentionRowsSkeleton count={DESKTOP_ITEMS} />
       ) : request.error ? (
         <CardError onRetry={() => { void request.refresh() }} className="mt-4" />
       ) : items.length === 0 ? (
@@ -111,15 +103,7 @@ export function NeedsAttentionCardMobile() {
         <ViewAllLink href={VIEW_ALL} label={request.data ? `View all ${properties.length}` : "View all"} describedBy="attention-title-mobile" />
       </div>
       {request.isLoading ? (
-        <div aria-busy="true" className="mt-2 divide-y divide-surface-border">
-          <LoadingLabel>homes that need attention</LoadingLabel>
-          {Array.from({ length: MOBILE_PROPERTIES }).map((_, index) => (
-            <div key={index} className="flex items-center gap-3 py-3">
-              <div className="flex-1 space-y-1.5"><Skeleton className="h-4 w-4/5" /><Skeleton className="h-3 w-3/5" /></div>
-              <Skeleton className="h-10 w-24 rounded-[12px]" />
-            </div>
-          ))}
-        </div>
+        <AttentionRowsSkeleton count={MOBILE_PROPERTIES} mobile />
       ) : request.error ? (
         <CardError onRetry={() => { void request.refresh() }} className="mt-3" />
       ) : properties.length === 0 ? (

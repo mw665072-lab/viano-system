@@ -13,6 +13,7 @@ import { useBrokerWorkspace } from './broker-shell'
 import { StatusBadge } from './broker-ui'
 import s from './broker-overview.module.css'
 import p from './broker-portfolio.module.css'
+import { BrokerPropertyRowsSkeleton } from '@/components/skeletons/broker'
 
 const filters = [['', 'All'], ['active', 'Active'], ['broker_hold', 'Pending change'], ['stored', 'Stored']] as const
 
@@ -116,7 +117,7 @@ export default function BrokerProperties() {
       </div>
     </section>
     {request.error ? <PortfolioError retry={request.retry}>Could not load brokerage properties.</PortfolioError> : !request.data ?
-      <p role="status" className={s.muted}>Loading properties…</p> : !rows.length ?
+      <BrokerPropertyRowsSkeleton /> : !rows.length ?
       <section className={`${s.card} ${p.empty}`}>{search || agent || state ? 'No properties match these filters.' : 'Properties appear here when agents join or add homes.'}</section> :
       <section className={`${s.card} ${p.tableCard}`} aria-label="Brokerage properties">
         <label className={p.mobilePageSelect}><span className={p.check}><input type="checkbox" aria-label="Select current page" disabled={!selectable.length}

@@ -6,7 +6,7 @@ export interface Agent { user_id: string; name: string; email: string; role: str
 export interface Invitation { invitation_id: string; email: string; expires_at: string; property_limit: number }
 export interface BrokerProperty { property_id: string; name: string; address: string; location?: string | null; client_name: string | null; user_id: string; status: string; revision: number }
 export interface AuditEvent { event_id?: string; actor_id: string; action: string; subject_id?: string; date?: string; created_at?: string; details: Record<string, unknown> }
-export interface PropertyDetail extends BrokerProperty { read_only: boolean; documents: { document_id: string; name: string; type: string }[]; systems: { system_id: string; system_type: string; mfg_year: number | null; installed_year?: number | null; age_at_inspection: number | null }[]; improvements: { category: string; work_type: string; installed_year: number | null }[]; interests: { label: string | null; node_id: string | null }[]; contacts: { actor_id: string; date: string; title: string | null }[]; celebrations: { date: string; text: string }[]; history: AuditEvent[] }
+export interface PropertyDetail extends BrokerProperty { read_only: boolean; documents: { document_id: string; name: string; type: string }[]; systems: { system_id: string; system_type: string; mfg_year: number | null; installed_year?: number | null; age_at_inspection: number | null }[]; improvements: { category: string; work_type: string; installed_year: number | null }[]; interests: { label: string | null; node_id: string | null }[]; contacts: { actor_id: string; date: string; title: string | null }[]; history: AuditEvent[] }
 export interface Operation { operation_id: string; action: string; state: string; property_ids: string[]; target_user_id: string | null; blockers: { code: string; count: number }[]; created_at: string; completed_at?: string | null; last_rechecked_at?: string | null }
 export type Action = 'store' | 'activate' | 'reassign'
 export interface Preview { action: Action; target_user_id: string | null; properties: { property_id: string; name: string; source_user_id: string; status: string; revision: number }[]; blockers: { code: string; count: number }[]; history_preserved: boolean }
@@ -29,7 +29,6 @@ export const brokerAPI = {
   activateTestPlan: (id: string, plan: string, expected_revision: number) => post<BrokerageBilling>(`${root(id)}/billing/test-activate`, { plan, expected_revision }),
   cancelPlan: (id: string, expected_revision: number) => post<BrokerageBilling>(`${root(id)}/billing/cancel`, { expected_revision }),
   requestQuote: (id: string, seats: number, properties: number, notes: string) => post<{ request_id: string; status: string }>(`${root(id)}/billing/quote`, { seats, properties, notes }),
-  register: (name: string) => post<{ membership: Membership }>('/api/brokerages/register', { name }).finally(clearBrokerContext),
   me: () => apiRequest<{ membership: Membership | null }>('/api/brokerages/me'),
   overview: (id: string) => apiRequest<Overview>(`${root(id)}/overview`),
   agents: (id: string, offset = 0) => apiRequest<{ items: Agent[]; invitations: Invitation[] }>(`${root(id)}/agents?offset=${offset}&limit=50`),

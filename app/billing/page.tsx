@@ -10,11 +10,8 @@ import { CUSTOM_CONTACT_HREF, PLAN_PRESENTATION, planMoney, planStatus, recommen
 import { BrokerageHelp, BrokeragePersonalPlan } from '@/components/billing/brokerage-member'
 import { useBrokerMembership } from '@/lib/use-broker-membership'
 import { BillingBanner } from "@/components/billing/billing-banner"
+import { LinesSkeleton, PlanOptionsSkeleton, PlanSummarySkeleton } from "@/components/skeletons/pages"
 import "@/components/billing/billing.css"
-
-function Skeleton({ current = false }: { current?: boolean }) {
-  return <div className={`billing-card billing-skeleton ${current ? "billing-skeleton-current" : ""}`} aria-hidden><div /><div /><div /></div>
-}
 
 export default function BillingPage() {
   const billing = useBillingStatus()
@@ -103,14 +100,14 @@ export default function BillingPage() {
     <BillingBanner billing={b} busy={portalBusy} onPayment={() => void openPortal()} onSubscribe={() => document.getElementById("choose-plan")?.scrollIntoView({ behavior: "smooth" })} />
     {pageError && <div role="alert" className="billing-error">{pageError}</div>}
     {busy && !selected && <p role="status">Updating your plan…</p>}
-    {!b ? billing.error ? <div className="billing-card billing-error" role="alert"><p>We couldn&apos;t load your current plan.</p><button className="billing-button" onClick={() => void billing.refresh().catch(() => {})}>Retry billing</button></div> : <div role="status" aria-label="Loading current plan"><Skeleton current /></div> : <section className="billing-card billing-current" aria-labelledby="current-plan-title">
+    {!b ? billing.error ? <div className="billing-card billing-error" role="alert"><p>We couldn&apos;t load your current plan.</p><button className="billing-button" onClick={() => void billing.refresh().catch(() => {})}>Retry billing</button></div> : <div role="status" aria-label="Loading current plan"><PlanSummarySkeleton /></div> : <section className="billing-card billing-current" aria-labelledby="current-plan-title">
       <div className="billing-current-info"><div className="billing-current-label"><p className="billing-eyebrow">Current plan</p>{!funded && badge && <span className={`billing-chip billing-${badge.tone}`}>{badge.text}</span>}</div><h2 id="current-plan-title">{funded ? "Brokerage plan · $0" : b.plan === "free" ? `Free · ${limit} properties` : <>{b.plan_name}{price != null && <> · {planMoney(price)}<span>/month</span></>}</>}</h2>{funded && b.brokerage_name && <p className="billing-muted">Funded by {b.brokerage_name}</p>}</div>
       {allocation}
       {!funded && <div className="billing-current-action">{portalButton}</div>}
       {funded && <div className="billing-broker-note"><BrokerageHelp broker={membership?.broker_name} /><BrokeragePersonalPlan billing={b} openBilling={() => void openPortal()} busy={portalBusy} /></div>}
     </section>}
     {!funded && <section aria-labelledby="choose-plan" className="billing-plans"><div className="billing-section-heading"><h2 id="choose-plan">Choose your plan</h2><p>Pick the plan that fits your portfolio. Change anytime.</p></div>
-      {catalog.isLoading && !catalog.data ? <div className="billing-grid" role="status" aria-label="Loading plans">{[0, 1, 2].map(i => <Skeleton key={i} />)}</div> : catalog.error ? <div className="billing-card billing-error" role="alert"><p>We couldn&apos;t load the plans.</p><button className="billing-button" onClick={() => void catalog.refresh().catch(() => {})}>Retry plans</button></div> : !plans.length ? <div className="billing-card"><p>No plans are available right now.</p><button className="billing-button" onClick={() => void catalog.refresh().catch(() => {})}>Retry plans</button></div> : <>
+      {catalog.isLoading && !catalog.data ? <PlanOptionsSkeleton /> : catalog.error ? <div className="billing-card billing-error" role="alert"><p>We couldn&apos;t load the plans.</p><button className="billing-button" onClick={() => void catalog.refresh().catch(() => {})}>Retry plans</button></div> : !plans.length ? <div className="billing-card"><p>No plans are available right now.</p><button className="billing-button" onClick={() => void catalog.refresh().catch(() => {})}>Retry plans</button></div> : <>
         <div className="billing-grid">{plans.map((plan, index) => {
           const current = b?.plan === plan.slug
           const popular = plan.slug === recommended?.slug
@@ -142,7 +139,7 @@ export default function BillingPage() {
       <button className="billing-dialog-close" aria-label="Close confirmation" onClick={closeDialog}><X size={20} aria-hidden /></button>
       <h2 id="billing-dialog-title">Switch to {selected?.name}?</h2>
       {selected && <p>{planMoney(selected.monthly_price)}/month{price != null ? ` instead of ${planMoney(price)}/month` : ""}.</p>}
-      {!preview && !actionError && <p role="status">Loading your billing preview…</p>}
+      {!preview && !actionError && <LinesSkeleton label="Loading your billing preview" />}
       {preview && <div className="billing-preview"><ul>{preview.lines.map((line, i) => <li key={i}><span>{line.description}</span><strong>{planMoney(line.amount / 100, line.currency)}</strong></li>)}</ul><p><strong>{preview.amount_due < 0 ? "Account credit" : "Due today"}: {planMoney(Math.abs(preview.amount_due) / 100, preview.currency)}</strong></p>{preview.next_renewal_amount != null && <p>Next renewal: {planMoney(preview.next_renewal_amount / 100, preview.currency)}{billingDate(preview.next_billing_date) ? ` on ${billingDate(preview.next_billing_date)}` : ""}.</p>}</div>}
       {actionError && <div role="alert" className="billing-error"><p>{actionError}</p>{!preview && selected && <button className="billing-button" onClick={() => void selectPlan(selected)}>Retry preview</button>}{portalButton}</div>}
       <div className="billing-dialog-actions"><button className="billing-button" onClick={closeDialog}>Cancel</button><button className="billing-button billing-primary" disabled={!preview || busy} onClick={() => void confirm()}>{busy ? "Confirming switch…" : "Confirm switch"}</button></div>{!preview && <p className="billing-muted">A billing preview is required before you can confirm.</p>}

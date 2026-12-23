@@ -30,7 +30,7 @@ async function setup(page: Page, role = 'broker', brokerHasSeat = false) {
     if (path === '/api/brokerages/firm/enrollment-candidates') return send({ items: state.enrolled ? [] : [{ property_id: 'personal', name: 'Personal Home', address: '2 Main Street' }] })
     if (path === '/api/brokerages/firm/property-enrollments') { state.enrolled = true; return send({ enrolled: 1 }) }
     if (path === '/api/brokerages/firm/properties') return send({ items: [home], total: 1 })
-    if (path === '/api/brokerages/firm/properties/home') return send({ ...home, read_only: true, documents: [], systems: [], improvements: [], interests: [], contacts: [{ actor_id: 'original-agent', date: '2026-11-01', title: 'Home check-in' }], celebrations: [], history: [] })
+    if (path === '/api/brokerages/firm/properties/home') return send({ ...home, read_only: true, documents: [], systems: [], improvements: [], interests: [], contacts: [{ actor_id: 'original-agent', date: '2026-11-01', title: 'Home check-in' }], history: [] })
     if (path === '/api/brokerages/firm/operation-preview') return send({ action: body.action, target_user_id: body.target_user_id, properties: [{ ...home, source_user_id: state.owner }], blockers: [], history_preserved: true })
     if (path === '/api/brokerages/firm/operations' && req.method() === 'POST') {
       if (state.conflict) return send({ detail: { code: 'revision_conflict', message: 'The property changed. Review a fresh preview.' } }, 409)

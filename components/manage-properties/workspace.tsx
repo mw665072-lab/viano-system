@@ -8,7 +8,8 @@ import { useCapabilities } from "@/components/billing/capabilities";
 import { todayISO, shiftMonth } from "@/lib/outreach-dates";
 import { clientAddress, clientStatus, initials, overdueCount, setupStatuses, shortDate, type ClientProperty } from "@/lib/properties-view";
 import type { CMAResponse } from "@/lib/api";
-import { Sheet, Chip, PanelError, SkeletonRows } from "./workspace-ui";
+import { Sheet, Chip, PanelError } from "./workspace-ui";
+import { PersonRowsSkeleton, PropertyDetailSkeleton } from "@/components/skeletons/pages"
 import "./workspace.css";
 const sorts = [["next", "Next message"], ["name", "Name A–Z"], ["recent", "Recently added"], ["value", "Home value"]];
 export function PropertiesWorkspace({ properties, selectedId, isLoading, error, onRetry, cmaMap, children }: {
@@ -221,7 +222,7 @@ export function PropertiesWorkspace({ properties, selectedId, isLoading, error, 
 
 
         <div className="property-rows">
-          {isLoading ? <SkeletonRows /> : error ? <PanelError label={error} retry={onRetry} /> : filtered.length ? <>
+          {isLoading ? <PersonRowsSkeleton label="Loading clients" /> : error ? <PanelError label={error} retry={onRetry} /> : filtered.length ? <>
             <div className="hidden md:block">
               {rows(visible)}
             </div>
@@ -253,9 +254,9 @@ export function PropertiesWorkspace({ properties, selectedId, isLoading, error, 
       </section>}
 
 
-      {(route.id || (filtered.length > 0 && children)) && <section aria-label="Property detail" className="property-detail">
+      {(route.id || isLoading || (filtered.length > 0 && children)) && <section aria-label="Property detail" className="property-detail">
         {route.id && <Link className="property-back" href={href({}, base)}>‹ Properties</Link>}
-        {isLoading ? <SkeletonRows detail /> : error ? <PanelError label={error} retry={onRetry} /> : children || <p className="p-6">Property not found.</p>}
+        {isLoading ? <PropertyDetailSkeleton /> : error ? <PanelError label={error} retry={onRetry} /> : children || <p className="p-6">Property not found.</p>}
       </section>}
 
     </div>

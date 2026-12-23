@@ -12,11 +12,10 @@ import {
   DashCard,
   DateBlock,
   FOCUS_RING,
-  LoadingLabel,
   ProgressBar,
   SectionLabel,
-  Skeleton,
 } from "./ui"
+import { OutreachMobileSkeleton, OutreachSkeleton } from "@/components/skeletons/dashboard"
 import { messageHref, useWeekOutreach } from "./use-week-outreach"
 
 /** Rows shown before "Show all": a long overdue backlog shouldn't push the rest of the page away. */
@@ -58,34 +57,6 @@ function DesktopRow({ message, highlight }: { message: WeekMessage; highlight: b
   )
 }
 
-function DesktopSkeleton() {
-  return (
-    <div aria-busy="true">
-      <LoadingLabel>this week&apos;s outreach</LoadingLabel>
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-2">
-          <Skeleton className="h-4 w-44" />
-          <Skeleton className="h-7 w-72 max-w-full" />
-        </div>
-        <Skeleton className="h-10 w-64 rounded-[12px]" />
-      </div>
-      <div className="mt-5 divide-y divide-surface-border rounded-2xl border border-surface-border">
-        {Array.from({ length: 3 }).map((_, index) => (
-          <div key={index} className="flex items-center gap-4 px-4 py-4">
-            <Skeleton className="h-12 w-[52px] rounded-xl" />
-            <div className="flex-1 space-y-2">
-              <Skeleton className="h-4 w-1/2" />
-              <Skeleton className="h-3.5 w-3/4" />
-              <Skeleton className="h-3 w-1/3" />
-            </div>
-            <Skeleton className="h-10 w-32 rounded-[12px]" />
-          </div>
-        ))}
-      </div>
-    </div>
-  )
-}
-
 export function OutreachCard({ className = "" }: { className?: string }) {
   const week = useWeekOutreach()
   const [showAll, setShowAll] = useState(false)
@@ -96,7 +67,7 @@ export function OutreachCard({ className = "" }: { className?: string }) {
   return (
     <DashCard aria-labelledby="outreach-title" className={className}>
       {week.isLoading ? (
-        <DesktopSkeleton />
+        <OutreachSkeleton />
       ) : (
         <>
           <div className="flex flex-wrap items-start justify-between gap-4">
@@ -179,21 +150,7 @@ export function OutreachCardMobile() {
   return (
     <section aria-labelledby="outreach-title-mobile" className="overflow-hidden rounded-[20px] border border-surface-border bg-surface text-ink">
       {week.isLoading ? (
-        <div aria-busy="true" className="p-4">
-          <LoadingLabel>this week&apos;s outreach</LoadingLabel>
-          <Skeleton className="h-3.5 w-40" />
-          <Skeleton className="mt-2 h-6 w-48" />
-          <Skeleton className="mt-3 h-2 w-full" />
-          {Array.from({ length: 3 }).map((_, index) => (
-            <div key={index} className="mt-4 flex items-center gap-3">
-              <Skeleton className="h-10 w-10 rounded-lg" />
-              <div className="flex-1 space-y-1.5">
-                <Skeleton className="h-4 w-1/2" />
-                <Skeleton className="h-3 w-3/4" />
-              </div>
-            </div>
-          ))}
-        </div>
+        <OutreachMobileSkeleton />
       ) : (
         <>
           <div className="p-4">

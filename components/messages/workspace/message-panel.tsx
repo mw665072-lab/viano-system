@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react"
 import { Check, ChevronRight, Copy, Loader2 } from "lucide-react"
-import { BUTTON_PRIMARY, BUTTON_SECONDARY, Chip, Skeleton } from "@/components/dashboard/home/ui"
+import { BUTTON_PRIMARY, BUTTON_SECONDARY, Chip } from "@/components/dashboard/home/ui"
 import type { OutreachMonthItem } from "@/lib/api"
 import { clientFirstName, isTwoStep, pluralTrade, shortDay } from "@/lib/messages-view"
 import { permitCheckKey, useOutreachCard, type OutreachCardState } from "../use-outreach-card"
@@ -19,6 +19,7 @@ import {
 } from "./card-sections"
 import { ContractorResults, FOCUS_RING, FieldLabel, StepBadge, Switch, canCopyImages, useContractors, useDraftEdit } from "./parts"
 import type { SentMeta } from "./use-messages"
+import { PanelSkeleton } from "@/components/skeletons/messages"
 
 export interface PanelActions {
   today: string
@@ -279,23 +280,6 @@ function MessageBody({
         </section>
       )}
       {card.recommendations_available && !card.withdrawn && !twoStep && <ContractorBox s={s} first={first} toast={actions.toast} />}
-    </div>
-  )
-}
-
-export function PanelSkeleton() {
-  return (
-    <div className="space-y-5" aria-busy="true">
-      <span role="status" className="sr-only">Loading message</span>
-      <div className="flex gap-2">
-        <Skeleton className="h-6 w-40 rounded-full" />
-        <Skeleton className="h-6 w-24 rounded-full" />
-      </div>
-      <Skeleton className="h-7 w-3/4 rounded" />
-      <Skeleton className="h-4 w-1/2 rounded" />
-      <Skeleton className="h-16 w-full rounded-[14px]" />
-      <Skeleton className="h-3 w-56 rounded" />
-      <Skeleton className="h-52 w-full rounded-[14px]" />
     </div>
   )
 }

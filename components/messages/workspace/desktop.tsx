@@ -11,6 +11,7 @@ import { FOCUS_RING, ToastViewport, ViewTabs } from "./parts"
 import { QueueColumn } from "./queue-column"
 import { ClientPanel, SentDetail, type ClientInfo } from "./side-panels"
 import type { MessagesPageState } from "./use-messages"
+import { ClientColumnSkeleton, PanelSkeleton } from "@/components/skeletons/messages"
 
 const ARROW = `flex h-10 w-10 flex-none items-center justify-center rounded-[12px] border border-control-border bg-control text-ink hover:bg-control-hover ${FOCUS_RING}`
 
@@ -181,6 +182,7 @@ export function DesktopMessages({ m }: { m: MessagesPageState }) {
             <ClientPanel m={m} client={client} />
           </aside>
         )}
+        {!client && m.view !== "sent" && m.monthReq.isLoading && !m.monthReq.data && <ClientColumnSkeleton />}
       </div>
       <ToastViewport toasts={m.toasts.toasts} dismiss={m.toasts.dismiss} bottomClass="bottom-6" />
     </div>
@@ -188,14 +190,6 @@ export function DesktopMessages({ m }: { m: MessagesPageState }) {
 }
 
 function EmptyMiddle({ loading, text }: { loading: boolean; text: string }) {
-  if (loading) {
-    return (
-      <div className="space-y-4 p-6" aria-busy="true">
-        <Skeleton className="h-6 w-48 rounded-full" />
-        <Skeleton className="h-7 w-3/4 rounded" />
-        <Skeleton className="h-40 w-full rounded-[14px]" />
-      </div>
-    )
-  }
+  if (loading) return <div className="p-6"><PanelSkeleton /></div>
   return <p className="flex h-full items-center justify-center p-6 text-sm text-ink-muted">{text}</p>
 }

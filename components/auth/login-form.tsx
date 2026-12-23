@@ -131,7 +131,7 @@ function LoginContent({ brokerage }: { brokerage: boolean }) {
               </div>
             )}
 
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <form method="post" onSubmit={handleSubmit} className="space-y-4">
               {/* Email Input */}
               <div className="relative">
                 <input
@@ -224,7 +224,6 @@ function LoginContent({ brokerage }: { brokerage: boolean }) {
                 Sign up
               </Link>
             </p>
-            {brokerage && <p className="mt-4 text-center text-sm"><Link className="text-primary underline" href="/broker/register">Register a company with an existing Viano account</Link></p>}
           </div>
         </div>
       </div>

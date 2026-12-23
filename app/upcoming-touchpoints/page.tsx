@@ -6,6 +6,7 @@ import type { UpcomingTouchpointItem } from "@/lib/api"
 import { errorMessage, useUpcomingTouchpoints } from "@/lib/dashboard-data"
 import { Skeleton } from "@/components/ui/skeleton"
 import { AlertDetailModal } from "@/components/touchpoints/alert-detail-modal"
+import { TouchpointsSkeleton } from "@/components/skeletons/pages"
 
 const ITEMS_PER_PAGE = 15
 const DAYS_WINDOW = 180
@@ -63,7 +64,7 @@ export default function UpcomingTouchpointsPage() {
             Upcoming Touchpoints
           </h2>
           <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-gray-100 dark:bg-white/10 text-gray-600 dark:text-gray-300">
-            {isLoading ? "…" : `${touchpoints.length} ${touchpoints.length === 1 ? "touchpoint" : "touchpoints"}`}
+            {isLoading ? <Skeleton className="h-3 w-16" /> : `${touchpoints.length} ${touchpoints.length === 1 ? "touchpoint" : "touchpoints"}`}
           </span>
         </div>
         <p
@@ -74,89 +75,7 @@ export default function UpcomingTouchpointsPage() {
         </p>
       </div>
 
-      {/* Loading */}
-      {isLoading && (
-        <>
-          {/* Desktop Table Skeleton */}
-          <div className="hidden md:block overflow-x-auto">
-            <table className="w-full">
-              <thead>
-                <tr className="border-b border-gray-100 dark:border-white/10">
-                  {[
-                    { label: "Property", align: "pl-3" },
-                    { label: "Touchpoint", align: "" },
-                    { label: "Priority", align: "" },
-                    { label: "Viano Year", align: "" },
-                    { label: "Scheduled", align: "pr-3" },
-                  ].map((col) => (
-                    <th
-                      key={col.label}
-                      className={`text-left text-[11px] uppercase tracking-wider text-gray-500 dark:text-gray-400 font-semibold pb-3 pt-2 ${col.align}`}
-                      style={{ fontFamily: "Manrope, sans-serif" }}
-                    >
-                      {col.label}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {Array.from({ length: 6 }).map((_, i) => (
-                  <tr key={i} className="border-b border-gray-50 dark:border-white/10 last:border-0">
-                    <td className="py-[10px] pl-3">
-                      <div className="flex items-center gap-3">
-                        <Skeleton className="w-[52px] h-[52px] flex-shrink-0 rounded-xl" />
-                        <div className="space-y-1.5">
-                          <Skeleton className="h-3.5 w-[140px]" />
-                          <Skeleton className="h-3 w-[90px]" />
-                        </div>
-                      </div>
-                    </td>
-                    <td className="py-[10px]">
-                      <div className="space-y-1.5">
-                        <Skeleton className="h-3.5 w-[110px]" />
-                        <Skeleton className="h-3 w-[70px]" />
-                      </div>
-                    </td>
-                    <td className="py-[10px]">
-                      <Skeleton className="h-6 w-[56px] rounded-lg" />
-                    </td>
-                    <td className="py-[10px]">
-                      <Skeleton className="h-6 w-[60px] rounded-lg" />
-                    </td>
-                    <td className="py-[10px] pr-3">
-                      <Skeleton className="h-3.5 w-[90px]" />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Mobile Cards Skeleton */}
-          <div className="md:hidden space-y-3">
-            {Array.from({ length: 6 }).map((_, i) => (
-              <div key={i} className="p-4 rounded-2xl border border-gray-100 dark:border-white/10 bg-white dark:bg-[#1a1a1a]">
-                <div className="flex items-start gap-3">
-                  <Skeleton className="w-12 h-12 flex-shrink-0 rounded-lg" />
-                  <div className="flex-1 space-y-1.5">
-                    <Skeleton className="h-3.5 w-2/3" />
-                    <Skeleton className="h-3 w-1/3" />
-                  </div>
-                </div>
-                <div className="mt-3 flex items-center gap-2">
-                  <Skeleton className="h-5 w-[48px] rounded-md" />
-                  <Skeleton className="h-5 w-[60px] rounded-md" />
-                  <Skeleton className="h-3 w-[70px]" />
-                </div>
-                <div className="mt-2 space-y-1.5">
-                  <Skeleton className="h-3.5 w-[120px]" />
-                  <Skeleton className="h-3 w-[80px]" />
-                </div>
-              </div>
-            ))}
-          </div>
-        </>
-      )}
+      {isLoading && <TouchpointsSkeleton />}
 
       {/* Error */}
       {error && !isLoading && (

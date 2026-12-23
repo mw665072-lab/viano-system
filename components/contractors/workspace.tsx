@@ -9,10 +9,9 @@ import { useCapabilities } from '@/components/billing/capabilities'
 import { PlanLimitNotice } from '@/components/billing/plan-limit-notice'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ApiError, propertyAPI } from '@/lib/api'
-import { celebrationAPI } from '@/lib/celebrations'
 import {
-  advertisesFreeEstimates, contractorAPI, contractorClients, contractorEntry, contractorErrorCode, contractorErrorMessage, updateEstimates,
-  contractorIntro, contractorPropertyAddress, SEARCH_RADIUS, SHORTLIST_LIMIT, type ContractorSearch, type ContractorShare, type SearchLocation,
+  advertisesFreeEstimates, contractorAPI, contractorChoices, contractorEntry, contractorErrorCode, contractorErrorMessage, updateEstimates,
+  contractorIntro, SEARCH_RADIUS, SHORTLIST_LIMIT, type ContractorSearch, type ContractorShare, type SearchLocation,
 } from '@/lib/contractors'
 import { useCurrentUser } from '@/lib/current-user'
 import { useBillingStatus } from '@/lib/dashboard-data'
@@ -39,8 +38,6 @@ export function ContractorsWorkspace({ initialClient, initialTrade }: { initialC
   const [pickerOpen, setPickerOpen] = useState(false)
   const closePicker = useCallback(() => setPickerOpen(false), [])
   const [client, setClient] = useState(initialClient)
-  const [property, setProperty] = useState('')
-  const [changingProperty, setChangingProperty] = useState(false)
   const [address, setAddress] = useState('')
   const [trade, setTrade] = useState(initialTrade)
   const [review, setReview] = useState(false)
@@ -69,11 +66,8 @@ export function ContractorsWorkspace({ initialClient, initialTrade }: { initialC
   const serverLocked = isLocked(trades.error) || isLocked(failedSearch?.error) || isLocked(shareState?.error)
   const locked = paid === false || serverLocked
   const properties = useSharedRequest(locked ? null : 'property:my-properties', propertyAPI.getUserProperties, { maxAge: 0 })
-  const linkedClients = useSharedRequest(locked ? null : 'celebrations:overview', celebrationAPI.overview)
-  const clients = properties.data && !linkedClients.isLoading ? contractorClients(properties.data, linkedClients.data) : undefined
-  const chosenClient = clients?.find(row => row.id === client)
-  const chosenHomes = chosenClient?.homes ?? []
-  const chosenHome = chosenHomes.find(home => home.property_id === property) ?? (chosenHomes.length === 1 ? chosenHomes[0] : undefined)
+  const choices = properties.data && contractorChoices(properties.data)
+  const chosen = choices?.find(choice => choice.id === client)
   const activeTrade = trades.data?.find(item => item.key === trade)
   const quickTrades = trades.data?.slice(0, 6) ?? []
   if (activeTrade && !quickTrades.some(item => item.key === activeTrade.key)) quickTrades[5] = activeTrade
@@ -85,12 +79,9 @@ export function ContractorsWorkspace({ initialClient, initialTrade }: { initialC
   const text = [intro.trim(), entries].filter(Boolean).join('\n\n')
   const searchCode = contractorErrorCode(failedSearch?.error)
   const full = selected.length >= SHORTLIST_LIMIT
-  const savedAddress = chosenHome && contractorPropertyAddress(chosenHome)
   const currentLocation: SearchLocation | null = mode === 'client'
-    ? (chosenClient?.clientId ? { client_id: chosenClient.clientId, ...(property ? { property_id: property } : {}) }
-      : savedAddress ? { address: savedAddress } : null)
+    ? (chosen?.address.trim() ? { property_id: chosen.id } : null)
     : (isCompleteAddress(address.trim()) ? { address: address.trim() } : null)
-  const propertyRequired = searchCode === 'property_required' && failedSearch?.attempt.location.client_id === client
   const visibleRows = result?.results.filter(row => (
     row.distance_mi <= filter.distance && (!filter.free || advertisesFreeEstimates(row)) &&
     (!filter.top || row.rating >= 4.5) && (!filter.licensed || row.licensed?.value === true)
@@ -118,12 +109,8 @@ export function ContractorsWorkspace({ initialClient, initialTrade }: { initialC
     { label: 'Offer free estimates', rows: visibleRows.filter(advertisesFreeEstimates) },
     { label: 'Other top-rated', rows: visibleRows.filter(row => !advertisesFreeEstimates(row)) },
   ]
-  const choices = clients?.map(row => ({
-    id: row.id, name: row.name, address: row.homes.map(home => home.address).join(' · '),
-  }))
   const quickChoices = choices?.slice(0, 3) ?? []
-  const selectedChoice = choices?.find(choice => choice.id === client)
-  if (selectedChoice && !quickChoices.some(choice => choice.id === client)) quickChoices.push(selectedChoice)
+  if (chosen && !quickChoices.some(choice => choice.id === client)) quickChoices.push(chosen)
 
   const canDeliver = selected.length > 0 && !locked && !deliveryBusy && shareState?.status !== 'failed'
   const nativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function'
@@ -174,26 +161,24 @@ export function ContractorsWorkspace({ initialClient, initialTrade }: { initialC
 
   function submitSearch(key = activeTrade?.key) {
     if (currentLocation && key) void search({ location: currentLocation, trade: key,
-      firstName: mode === 'client' ? chosenClient?.name.split(/\s+/, 1)[0] : undefined })
+      firstName: mode === 'client' ? chosen?.name.split(/\s+/, 1)[0] : undefined })
   }
 
   function changeLocation() {
     if (!isLocked(failedSearch?.error)) setFailedSearch(null)
-    setChangingProperty(false)
   }
 
   function chooseClient(id: string) {
     if (id === client) return
     setResult(null)
     setClient(id)
-    setProperty('')
     changeLocation()
   }
 
   function chooseTrade(key: string, run: boolean) {
     setTrade(key)
     more.current?.close()
-    if (!propertyRequired && run) submitSearch(key)
+    if (run) submitSearch(key)
   }
 
   function toggle(id: string) {
@@ -226,7 +211,7 @@ export function ContractorsWorkspace({ initialClient, initialTrade }: { initialC
   async function deliver(method: ShareState['method']) {
     if (!result || !canDeliver || sharePending.current) return
     selectionTouched.current = true
-    const payload = { search_id: result.search_id, client_id: result.client?.id ?? null, place_ids: selected.map(row => row.place_id), message: text }
+    const payload = { search_id: result.search_id, property_id: result.property_id, place_ids: selected.map(row => row.place_id), message: text }
     setDeliveryBusy(true)
     setDeliveryError('')
     setManualText('')
@@ -300,14 +285,13 @@ export function ContractorsWorkspace({ initialClient, initialTrade }: { initialC
             {!!quickChoices.length && <ul aria-label="Quick client choices" className="grid gap-2">
               {quickChoices.map(choice => {
                 const active = choice.id === client
-                const displayAddress = active && chosenHome ? chosenHome.address : choice.address
                 return <li key={choice.id}>
                   <button type="button" aria-pressed={active} disabled={searching || locked} onClick={() => chooseClient(choice.id)}
                     className={`${secondary} w-full justify-start gap-2 text-left aria-pressed:border-selected-border aria-pressed:bg-primary-tint`}>
                     <Initials name={choice.name} />
                     <span className="min-w-0">
                       <span className="block truncate">{choice.name}</span>
-                      {displayAddress && <span className="block truncate text-xs font-medium text-ink-muted">{displayAddress}</span>}
+                      {choice.address && <span className="block truncate text-xs font-medium text-ink-muted">{choice.address}</span>}
                     </span>
                     {active && <Check size={16} aria-hidden="true" className="ml-auto shrink-0 text-primary-strong" />}
                   </button>
@@ -321,19 +305,6 @@ export function ContractorsWorkspace({ initialClient, initialTrade }: { initialC
             <input type="text" value={address} autoComplete="street-address" maxLength={400} disabled={searching || locked} className={`${input} mt-1`}
               placeholder="123 Main St, Tampa, FL 33602" onChange={event => { setAddress(event.target.value); changeLocation() }} />
           </label>}
-          {mode === 'client' && chosenHomes.length > 1 && !propertyRequired && <button type="button" className="min-h-8 text-xs font-bold text-primary-strong underline underline-offset-2" disabled={searching || locked}
-            aria-expanded={changingProperty} onClick={() => setChangingProperty(value => !value)}>{property ? 'Change property' : `Choose from ${chosenHomes.length} linked properties`}</button>}
-          {mode === 'client' && changingProperty && !propertyRequired && <div role="group" aria-label="Choose a property" className="grid gap-2">
-            {/* The pressed home shows a check and a strong border (3:1 or more), so it never relies on colour alone. */}
-            {chosenHomes.map(home => <button key={home.property_id} type="button" className={`${secondary} justify-start gap-2 text-left aria-pressed:border-primary-strong aria-pressed:bg-primary-tint`} disabled={searching || locked} aria-pressed={property === home.property_id} onClick={() => {
-              if (property === home.property_id) return
-              setResult(null)
-              setProperty(home.property_id)
-            }}>
-              <span className="min-w-0 flex-1">{home.address}</span>
-              {property === home.property_id && <Check size={16} aria-hidden="true" className="shrink-0 text-primary-strong" />}
-            </button>)}
-          </div>}
         </section>
 
         {!locked && <section className={`${panel} space-y-3`} aria-labelledby="contractors-service">
@@ -351,8 +322,8 @@ export function ContractorsWorkspace({ initialClient, initialTrade }: { initialC
               <TradeGrid activeTrade={trade} trades={trades.data} choose={key => chooseTrade(key, true)} />
             </dialog>
           </>}
-          <div className={`contractors-actions ${result && mode === "client" && !changingProperty && chosenHome?.address === result.location.street ? "hidden md:block" : ""}`}>
-            <button type="button" disabled={!currentLocation || !activeTrade || searching || propertyRequired} className={`${primary} w-full`} onClick={() => submitSearch()}>
+          <div className={`contractors-actions ${result && mode === "client" && chosen?.id === result.property_id ? "hidden md:block" : ""}`}>
+            <button type="button" disabled={!currentLocation || !activeTrade || searching} className={`${primary} w-full`} onClick={() => submitSearch()}>
               {searching ? 'Searching…' : activeTrade ? `Search ${activeTrade.plural}${searchZip ? ` near ${searchZip}` : ''}` : 'Search'}
             </button>
           </div>
@@ -376,14 +347,6 @@ export function ContractorsWorkspace({ initialClient, initialTrade }: { initialC
 
           {failedSearch && <div className="space-y-2 rounded-xl bg-control p-3">
             <p role="alert" className="text-sm text-danger-ink">{contractorErrorMessage(failedSearch.error, 'Couldn’t search for contractors. Please try again.')}</p>
-            {propertyRequired && <>
-              {chosenHomes.map(home => <button key={home.property_id} type="button" className={`${secondary} mr-2 text-left`} onClick={() => {
-                setProperty(home.property_id)
-                setChangingProperty(true)
-                void search({ location: { client_id: client, property_id: home.property_id }, trade: trade || failedSearch.attempt.trade })
-              }}>Search near {home.address}</button>)}
-              {!chosenHomes.length && <button type="button" className={secondary} onClick={() => { void properties.refresh(); void linkedClients.refresh() }}>Reload properties</button>}
-            </>}
             {(!searchCode || searchCode === 'provider_unavailable') && <button type="button" className={secondary} onClick={() => void search(failedSearch.attempt)}>Retry search</button>}
             {searchCode === 'trade_unsupported' && <button type="button" className={secondary} onClick={() => { setTrade(''); void trades.refresh(); changeLocation() }}>Reload services</button>}
           </div>}

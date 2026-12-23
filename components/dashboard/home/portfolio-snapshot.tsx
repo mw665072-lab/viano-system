@@ -5,6 +5,7 @@ import type { ReactNode } from "react"
 import { Lock } from "lucide-react"
 import { usePlanUpgrade } from "@/components/billing/use-plan-upgrade"
 import { CardError, DashCard, FOCUS_RING, LoadingLabel, ProgressBar, SectionLabel, Skeleton } from "./ui"
+import { ActivePropertiesSkeleton } from "@/components/skeletons/dashboard"
 import { usePortfolio, type MetricState } from "./use-portfolio"
 
 const HREF = {
@@ -75,17 +76,7 @@ function SnapshotRow({ href, title, subtitle, state, value }: RowProps) {
 
 function ActiveProperties({ state }: { state: MetricState<{ active: number; limit: number }> }) {
   const upgrade = usePlanUpgrade()
-  if (state.status === "loading") {
-    return (
-      <div aria-busy="true" className="mt-4 space-y-3">
-        <LoadingLabel>active properties</LoadingLabel>
-        <Skeleton className="h-4 w-32" />
-        <Skeleton className="h-8 w-24" />
-        <Skeleton className="h-2 w-full" />
-        <Skeleton className="h-4 w-48" />
-      </div>
-    )
-  }
+  if (state.status === "loading") return <ActivePropertiesSkeleton />
   if (state.status !== "ready") return <CardError onRetry={state.status === "error" ? state.retry : () => {}} className="mt-4" />
   const { active, limit } = state.value
   const left = Math.max(0, limit - active)

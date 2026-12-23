@@ -5,6 +5,7 @@ import Link from "next/link"
 import { DesktopMessages } from "@/components/messages/workspace/desktop"
 import { MobileMessages } from "@/components/messages/workspace/mobile"
 import { useMediaQuery } from "@/components/messages/workspace/parts"
+import { MessagesSkeleton } from "@/components/skeletons/messages"
 import { useMessagesPage } from "@/components/messages/workspace/use-messages"
 
 /**
@@ -25,7 +26,7 @@ function MessagesWorkspace() {
 
 export default function MessagesPage() {
   return (
-    <Suspense fallback={<div className="h-full bg-page" />}>
+    <Suspense fallback={<MessagesSkeleton />}>
       <MessagesWorkspace />
     </Suspense>
   )

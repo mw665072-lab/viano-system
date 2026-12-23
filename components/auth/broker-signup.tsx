@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { parsePhoneNumberFromString, type PhoneNumber } from 'libphonenumber-js/min'
-import { ApiError, authAPI, isAuthenticated, saveAuth } from '@/lib/api'
+import { ApiError, authAPI, saveAuth } from '@/lib/api'
 import { Field, Submit, focusField } from './agent-auth-fields'
 import AgentAuthShell from './agent-auth-shell'
 import { BROKER_STEPS, COMPANY_NAME_LIMIT, EMPTY_CODE, PLAN_ONBOARDING_PATH, useBrokerSignupState } from './broker-signup-state'
@@ -18,10 +18,6 @@ const DETAILS_PATH = '/broker/signup'
 const VERIFY_PATH = '/broker/signup/verify'
 const VERIFY_ERROR = 'broker-verification-error'
 const CODE_ID = 'broker-text-code'
-const PITCH = {
-  headline: 'Run your whole team in Viano.',
-  description: 'Invite your agents, see every home they care for, and keep client relationships with the company.',
-}
 
 function maskedPhone(phone: PhoneNumber | undefined, number: string) {
   const lastTwo = number.slice(-2)
@@ -60,8 +56,7 @@ export default function BrokerSignup({ verify = false }: { verify?: boolean }) {
 
   useEffect(() => {
     if (completed.current) return
-    if (isAuthenticated()) router.replace('/broker/register')
-    else if (verify && !canVerify) router.replace(DETAILS_PATH)
+    if (verify && !canVerify) router.replace(DETAILS_PATH)
     else if (verify) focusFirstCode(CODE_ID)
     else if (initialError.current) focusField(initialError.current)
   }, [verify, canVerify, router])
@@ -189,15 +184,16 @@ export default function BrokerSignup({ verify = false }: { verify?: boolean }) {
     }
   }
 
-  if (verify && !canVerify) return <AgentAuthShell brokerage={PITCH}><p role="status">Returning to your details…</p></AgentAuthShell>
+  if (verify && !canVerify) return <AgentAuthShell signup brokerage><p role="status">Returning to your details…</p></AgentAuthShell>
 
-  return <AgentAuthShell brokerage={PITCH}>
-    <SignupProgress labels={BROKER_STEPS} step={verify ? 2 : 1} numbered />
+  return <AgentAuthShell signup brokerage>
+    <SignupProgress labels={BROKER_STEPS} step={verify ? 2 : 1} />
     <header>
       <h1>{verify ? 'Enter your code' : 'Register your company'}</h1>
       <p className={s.subtitle}>{verify ? <>We sent a 6-digit code to <strong>{maskedPhone(phone, challenge.destination)}</strong>.</> : "You'll be the company's broker."}</p>
     </header>
-    <form className={s.form} noValidate onSubmit={verify ? verifyAndCreate : submitDetails}>
+    {!verify && <nav className={`${s.tabs} ${s.signupTabs}`} aria-label="Account type"><Link href="/sign-up">Agent</Link><Link href="/broker/signup" aria-current="page">Brokerage</Link></nav>}
+    <form method="post" className={s.form} noValidate onSubmit={verify ? verifyAndCreate : submitDetails}>
       {verify ? <div className={s.codeGroup}>
         <CodeBoxes id={CODE_ID} label="Text message code" digits={challenge.digits} disabled={busy || verified}
           verified={verified} errorId={problem?.wrongCode ? VERIFY_ERROR : undefined}
@@ -236,9 +232,6 @@ export default function BrokerSignup({ verify = false }: { verify?: boolean }) {
       </Submit>
       {verify && <p className={s.hint}>Your company starts with no seats until you choose a plan.</p>}
     </form>
-    {!verify && <div className={s.footer}>
-      <p>Already have a Viano account? <Link className={s.link} href="/broker/register">Register a company with it</Link></p>
-      <Link className={s.link} href="/broker/login">Brokerage login</Link>
-    </div>}
+    {!verify && <p className={s.footer}>Already have an account? <Link className={s.link} href="/broker/login">Log in</Link></p>}
   </AgentAuthShell>
 }

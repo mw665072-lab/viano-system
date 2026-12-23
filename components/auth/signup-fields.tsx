@@ -7,10 +7,10 @@ import CountryPicker from './country-picker'
 import { passwordRules } from './signup-validation'
 import s from './agent-auth.module.css'
 
-export function SignupProgress({ labels, step, numbered = false }: { labels: string[]; step: number; numbered?: boolean }) {
+export function SignupProgress({ labels, step }: { labels: string[]; step: number }) {
   return <ol className={s.progress} aria-label="Account setup progress">
     {labels.map((label, index) => <li key={label} aria-current={index + 1 === step ? 'step' : undefined} data-complete={index + 1 < step}>
-      <span aria-hidden="true" />{!numbered && index + 1 < step ? '✓' : index + 1} · {label}
+      <span aria-hidden="true" />{index + 1 < step ? '✓' : index + 1} · {label}
     </li>)}
   </ol>
 }
@@ -113,12 +113,12 @@ export function useResendClock(resendAt: number) {
   return [Math.max(0, Math.ceil((resendAt - now) / 1000)), () => setNow(Date.now())] as const
 }
 
-export function ResendCode({ remaining, disabled, onResend }: { remaining: number; disabled: boolean; onResend: () => void }) {
+export function ResendCode({ remaining, disabled, onResend, name = 'code' }: { remaining: number; disabled: boolean; onResend: () => void; name?: string }) {
   return <div className={s.resendRow}>
     <span>Didn&apos;t get it?</span>
     <button type="button" className={s.link} disabled={disabled || remaining > 0}
       onClick={onResend}>
-      {remaining > 0 ? `Resend code in ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}` : 'Resend code'}
+      {remaining > 0 ? `Resend ${name} in ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}` : `Resend ${name}`}
     </button>
   </div>
 }

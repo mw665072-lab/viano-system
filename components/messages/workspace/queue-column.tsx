@@ -3,11 +3,12 @@
 import Link from "next/link"
 import { useState, type ReactNode } from "react"
 import { ApiError, type OutreachContactedItem, type OutreachMonthItem } from "@/lib/api"
-import { CardError, Skeleton } from "@/components/dashboard/home/ui"
+import { CardError } from "@/components/dashboard/home/ui"
 import { formatMonth } from "@/lib/outreach-dates"
 import { isOverdue, queueDate, shortDay, type ClientGroup, type QueueGroups } from "@/lib/messages-view"
 import { Avatar, FOCUS_RING } from "./parts"
 import { useNextMonthWithMessages, type MessagesPageState } from "./use-messages"
+import { QueueSkeleton } from "@/components/skeletons/messages"
 
 const ROW = `flex w-full items-start gap-3 rounded-[14px] border px-3 py-3 text-left transition-colors ${FOCUS_RING}`
 const rowState = (selected: boolean) =>
@@ -40,24 +41,6 @@ function QueueRow({ item, href, selected, today }: { item: OutreachMonthItem; hr
         </span>
       </Link>
     </li>
-  )
-}
-
-export function QueueSkeleton({ rows = 6 }: { rows?: number }) {
-  return (
-    <div className="space-y-1 p-2" aria-busy="true">
-      <span role="status" className="sr-only">Loading messages</span>
-      {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className="flex items-start gap-3 px-3 py-3">
-          <Skeleton className="h-10 w-10 flex-none rounded-full" />
-          <div className="flex-1 space-y-2">
-            <Skeleton className="h-3.5 w-3/4 rounded" />
-            <Skeleton className="h-3 w-full rounded" />
-            <Skeleton className="h-3 w-1/2 rounded" />
-          </div>
-        </div>
-      ))}
-    </div>
   )
 }
 

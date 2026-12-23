@@ -2,9 +2,9 @@
 
 import Image from "next/image"
 import Link from "next/link"
-import { useCallback, useState } from "react"
+import { useCallback, useState, type ReactNode } from "react"
 import { Building2, Home, MessageSquare, Plus, Search, User, type LucideIcon } from "lucide-react"
-import { useUserName } from "@/common/header"
+import { useUserName, type UserNameView } from "@/common/header"
 import { ThemeToggle } from "@/common/theme/theme-toggle"
 import { useOutreachMonth } from "@/lib/dashboard-data"
 import { headerTitle, type PageMeta } from "@/lib/page-meta"
@@ -19,10 +19,18 @@ import { useMobileChromeHidden } from "./chrome"
 
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
 
-export function MobileTopBar({ meta, hideHeading = false }: { meta: PageMeta; hideHeading?: boolean }) {
-  const { firstName, fullName, initials } = useUserName()
+interface MobileTopBarProps { meta: PageMeta; hideHeading?: boolean }
+
+export function MobileTopBar(props: MobileTopBarProps) {
+  const user = useUserName()
   const [searchOpen, setSearchOpen] = useState(false)
   const closeSearch = useCallback(() => setSearchOpen(false), [])
+  return <MobileTopBarView {...props} user={user} onSearch={() => setSearchOpen(true)}><ClientSearch open={searchOpen} onClose={closeSearch} /></MobileTopBarView>
+}
+
+/** The bar itself; it reads nothing, so it can also show while access is still being checked. */
+export function MobileTopBarView({ meta, hideHeading = false, user, onSearch, children }: MobileTopBarProps & { user: UserNameView; onSearch?: () => void; children?: ReactNode }) {
+  const { firstName, fullName, initials } = user
   const breadcrumb = meta.breadcrumb ?? []
   const parent = breadcrumb[breadcrumb.length - 1]
   const hidden = useMobileChromeHidden()
@@ -42,7 +50,8 @@ export function MobileTopBar({ meta, hideHeading = false }: { meta: PageMeta; hi
           <ThemeToggle />
           <button
             type="button"
-            onClick={() => setSearchOpen(true)}
+            onClick={onSearch}
+            disabled={!onSearch}
             aria-label="Search clients"
             aria-haspopup="dialog"
             className={`flex h-11 w-11 items-center justify-center rounded-full text-ink hover:bg-control-hover ${FOCUS}`}
@@ -68,7 +77,7 @@ export function MobileTopBar({ meta, hideHeading = false }: { meta: PageMeta; hi
           </Link>
         </div>
       )}
-      <ClientSearch open={searchOpen} onClose={closeSearch} />
+      {children}
     </div>
   )
 }
@@ -99,10 +108,13 @@ export function activeTab(pathname: string): string | null {
 }
 
 export function MobileTabBar({ pathname }: { pathname: string }) {
-  const active = activeTab(pathname)
   // Unsent messages: this month's pending updates, overdue carry-over included (the queue's own count).
   const { data: month } = useOutreachMonth()
-  const unsent = month?.pending_update_count ?? 0
+  return <MobileTabBarView pathname={pathname} unsent={month?.pending_update_count ?? 0} />
+}
+
+export function MobileTabBarView({ pathname, unsent = 0 }: { pathname: string; unsent?: number }) {
+  const active = activeTab(pathname)
   const hidden = useMobileChromeHidden()
 
   if (hidden) return null

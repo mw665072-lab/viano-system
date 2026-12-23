@@ -32,9 +32,9 @@ const urls = [
 ]
 const address = '1 Main St, Tampa, FL 33602'
 
-async function setup(page: Page, { theme = 'light', denied = false, failShare = false, plan = 'core', legacy = false, clipboardSpy = true, noLinkedClients = false } = {}) {
+async function setup(page: Page, { theme = 'light', denied = false, failShare = false, plan = 'core', legacy = false, clipboardSpy = true } = {}) {
   const searches: Record<string, string | number>[] = []
-  const shares: { search_id: string; client_id: string | null; place_ids: string[]; message: string }[] = []
+  const shares: { search_id: string; property_id: string | null; place_ids: string[]; message: string }[] = []
   await page.addInitScript(({ theme, clipboardSpy }) => {
     localStorage.setItem('theme', theme)
     localStorage.setItem('userId', 'contractor-test')
@@ -64,18 +64,12 @@ async function setup(page: Page, { theme = 'light', denied = false, failShare = 
         { property_id: 'draft-home', client_name: 'Draft Client', address: '4 Bay Ave', status: 'active', is_draft: true },
         { property_id: 'old-home', client_name: 'Former Client', address: '5 Bay Ave', status: 'transferred' },
       ])
-      case '/api/celebrations': return send(noLinkedClients ? { clients: [], properties: [] } : {
-        clients: [{ client_id: 'client-1', name: 'Andy Hoffman' }],
-        properties: [{ property_id: 'home-1', name: 'Andy Hoffman', address: '1 Main St', client_id: 'client-1' },
-          { property_id: 'home-2', name: 'Andy Hoffman', address: '2 Palm Ave', client_id: 'client-1' }],
-      })
       case '/api/contractors/trades': return send(trades)
       case '/api/contractors/search': {
         const body = route.request().postDataJSON()
         searches.push(body)
         if (denied) return send({ code: 'feature_locked', required_plan: 'core' }, 403)
-        if (body.client_id && !body.property_id) return send({ code: 'property_required' }, 422)
-        const confirmed = Boolean(body.client_id)
+        const confirmed = body.property_id === 'home-1'
         const results = names.map((name, index) => ({
           name, place_id: `place-${index + 1}`, rank: index + 1, gbp_url: urls[index],
           rating: 4.7, review_count: 80 + index, distance_mi: [6.4, 12.3, 19.3, 2.3][index], city: 'Tampa',
@@ -83,7 +77,7 @@ async function setup(page: Page, { theme = 'light', denied = false, failShare = 
           free_estimates: { value: confirmed && index < 3, source: confirmed && index < 3 ? 'website' : null, checked_at: null },
         }))
         return send({ search_id: confirmed ? 'search-client' : 'search-address', location, trade, radius_mi: 25, results,
-          client: confirmed ? { id: body.client_id, first_name: 'Andy', full_name: 'Andy Hoffman' } : null,
+          property_id: body.property_id ?? null, client: confirmed ? { first_name: 'Andy', full_name: 'Andy Hoffman' } : null,
           counts: { total: 4, free_estimates: confirmed ? 3 : 0, other: confirmed ? 1 : 4 },
           auto_pick: confirmed ? ['place-1', 'place-2', 'place-3'] : [],
         })
@@ -100,18 +94,11 @@ async function setup(page: Page, { theme = 'light', denied = false, failShare = 
 
 async function searchClient(page: Page) {
   await page.getByRole('button', { name: 'Choose a client', exact: true }).click()
-  await page.getByRole('dialog', { name: 'Search clients' }).getByRole('button', { name: /Andy Hoffman/ }).click()
+  await page.getByRole('dialog', { name: 'Search clients' }).getByRole('button', { name: /Andy Hoffman.*1 Main St/ }).click()
   await page.getByRole('button', { name: 'Plumbing', exact: true }).click()
   // On phones the trade chip is an explicit search action.
   if (page.viewportSize()!.width >= 768) await page.getByRole('button', { name: 'Search plumbers', exact: true }).click()
-  await expect(page.getByRole('region', { name: 'Contractor results' }).getByRole('alert')).toContainText('Choose the home')
-  await page.getByRole('button', { name: 'Search near 1 Main St' }).click()
   await expect(page.getByRole('heading', { name: 'Top-rated plumbers near Tampa, FL' })).toBeVisible()
-  const homes = page.getByRole('group', { name: 'Choose a property' })
-  await expect(homes.getByRole('button', { name: '1 Main St' })).toHaveAttribute('aria-pressed', 'true')
-  await expect(homes.getByRole('button', { name: '1 Main St' }).locator('svg')).toHaveCount(1)
-  await expect(homes.getByRole('button', { name: '2 Palm Ave' })).toBeVisible()
-  await expect(homes.getByRole('button', { name: '2 Palm Ave' }).locator('svg')).toHaveCount(0)
 }
 
 async function searchAddress(page: Page) {
@@ -126,17 +113,16 @@ const clipboard = (page: Page) => page.evaluate(() => {
   return { text: state.copiedText, count: state.copyCount }
 })
 
-test('Core client search, property retry, rank and exact clipboard logging retry', async ({ page }) => {
+test('Core client search, rank and exact clipboard logging retry', async ({ page }) => {
   const { searches, shares } = await setup(page, { failShare: true })
-  await page.goto('/contractors?client=client-1&trade=plumbing')
-  await expect(page.getByRole('list', { name: 'Quick client choices' }).getByRole('button', { name: /Andy Hoffman/ })).toHaveAttribute('aria-pressed', 'true')
+  await page.goto('/contractors?client=home-1&trade=plumbing')
+  await expect(page.getByRole('list', { name: 'Quick client choices' }).getByRole('button', { name: /Andy Hoffman.*1 Main St/ })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('button', { name: 'Plumbing', exact: true })).toHaveAttribute('aria-pressed', 'true')
   expect(searches).toHaveLength(0)
   await expect(page.getByRole('button', { name: 'Contractors', exact: true })).toHaveAttribute('aria-current', 'page')
   await searchClient(page)
   expect(searches).toEqual([
-    { client_id: 'client-1', trade: 'plumbing', radius_mi: 25 },
-    { client_id: 'client-1', property_id: 'home-1', trade: 'plumbing', radius_mi: 25 },
+    { property_id: 'home-1', trade: 'plumbing', radius_mi: 25 },
   ])
   const shortlist = page.getByRole('list', { name: 'Selected contractors' })
   await expect(shortlist.getByRole('listitem')).toHaveCount(3)
@@ -159,47 +145,47 @@ test('Core client search, property retry, rank and exact clipboard logging retry
   expect(copy.count).toBe(1)
   expect(copy.text?.split('\n\n').slice(1)).toEqual(names.map((name, index) =>
     `${index + 1}. ${name} · 4.7★ (${80 + index} reviews)${index < 3 ? ' · Free estimates advertised' : ''}\nReviews: ${urls[index]}`))
-  expect(shares[0]).toEqual({ search_id: 'search-client', client_id: 'client-1', place_ids: ['place-1', 'place-2', 'place-3', 'place-4'], message: copy.text })
+  expect(shares[0]).toEqual({ search_id: 'search-client', property_id: 'home-1', place_ids: ['place-1', 'place-2', 'place-3', 'place-4'], message: copy.text })
   await page.getByRole('button', { name: 'Remove Bay Plumbing' }).click()
   await page.getByRole('button', { name: 'Retry logging' }).click()
   await expect(page.getByText('Share logged.', { exact: true })).toBeVisible()
   expect(shares).toEqual([shares[0], shares[0]])
   expect(await clipboard(page)).toEqual(copy)
-  expect(searches).toHaveLength(2)
+  expect(searches).toHaveLength(1)
 })
 
 test('shows the first three clients and lets you choose anyone from the picker', async ({ page }) => {
   const { searches } = await setup(page)
   await page.goto('/contractors')
   const shortcuts = page.getByRole('list', { name: 'Quick client choices' })
-  await expect(shortcuts.getByRole('button')).toHaveText([/Andy Hoffman/, /Morgan Lee/, /Robin Parker/])
+  await expect(shortcuts.getByRole('button')).toHaveText([/Andy Hoffman/, /Andy Hoffman/, /Morgan Lee/])
   await shortcuts.getByRole('button', { name: /Morgan Lee/ }).click()
   await expect(shortcuts.getByRole('button')).toHaveCount(3)
   await expect(shortcuts.getByRole('button', { name: /Morgan Lee/ })).toHaveAttribute('aria-pressed', 'true')
-  await expect(shortcuts.getByRole('button', { name: /Andy Hoffman/ })).toHaveAttribute('aria-pressed', 'false')
+  await expect(shortcuts.getByRole('button', { name: /Andy Hoffman.*1 Main St/ })).toHaveAttribute('aria-pressed', 'false')
   await page.getByRole('button', { name: 'Choose a client', exact: true }).click()
   await page.getByRole('dialog', { name: 'Search clients' }).getByRole('button', { name: /Taylor Stone/ }).click()
-  await expect(shortcuts.getByRole('button')).toHaveText([/Andy Hoffman/, /Morgan Lee/, /Robin Parker/, /Taylor Stone/])
+  await expect(shortcuts.getByRole('button')).toHaveText([/Andy Hoffman/, /Andy Hoffman/, /Morgan Lee/, /Taylor Stone/])
   await expect(shortcuts.getByRole('button', { name: /Taylor Stone/ })).toHaveAttribute('aria-pressed', 'true')
   await expect(shortcuts.getByRole('button', { name: /Morgan Lee/ })).toHaveAttribute('aria-pressed', 'false')
   expect(searches).toHaveLength(0)
 })
 
-test('selected property keeps the others selectable and is marked by more than colour', async ({ page }) => {
+test('two homes with the same owner are separate choices', async ({ page }) => {
   const { searches } = await setup(page)
-  await page.goto('/contractors?client=client-1&trade=plumbing')
-  await page.getByRole('button', { name: 'Choose from 2 linked properties' }).click()
-  const homes = page.getByRole('group', { name: 'Choose a property' })
-  const [first, second] = [homes.getByRole('button', { name: '1 Main St' }), homes.getByRole('button', { name: '2 Palm Ave' })]
-  for (const [pick, other] of [[first, second], [second, first]]) {
+  await page.goto('/contractors?client=home-1&trade=plumbing')
+  const choices = page.getByRole('list', { name: 'Quick client choices' })
+  const [first, second] = ['1 Main St', '2 Palm Ave'].map(home => choices.getByRole('button', { name: new RegExp(`Andy Hoffman.*${home}`) }))
+  await expect(page.getByText(/linked/i)).toHaveCount(0)
+  for (const [pick, other] of [[second, first], [first, second]]) {
     await pick.click()
     await expect(pick).toHaveAttribute('aria-pressed', 'true')
-    await expect(pick.locator('svg')).toHaveCount(1)
     await expect(other).toHaveAttribute('aria-pressed', 'false')
-    await expect(other.locator('svg')).toHaveCount(0)
-    await expect(other).toBeEnabled()
   }
-  expect(searches).toHaveLength(0)
+  await second.click()
+  await page.getByRole('button', { name: 'Search plumbers', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Top-rated plumbers near Tampa, FL' })).toBeVisible()
+  expect(searches).toEqual([{ property_id: 'home-2', trade: 'plumbing', radius_mi: 25 }])
 })
 
 test('search errors and results are brought into view when the Search button is far from them', async ({ page }) => {
@@ -227,8 +213,8 @@ test('search errors and results are brought into view when the Search button is 
   expect(searches).toHaveLength(1)
 })
 
-test('Manage Properties clients can search and copy without a linked client record', async ({ page }) => {
-  const { searches, shares } = await setup(page, { noLinkedClients: true })
+test('Manage Properties clients can search and copy', async ({ page }) => {
+  const { searches, shares } = await setup(page)
   await page.goto('/contractors')
   await page.getByRole('button', { name: 'Choose a client' }).click()
   const picker = page.getByRole('dialog', { name: 'Search clients' })
@@ -242,8 +228,8 @@ test('Manage Properties clients can search and copy without a linked client reco
   await expect(page.getByRole('textbox', { name: 'Message to Robin' })).toHaveValue(/^Hi Robin,/)
   await page.getByRole('button', { name: 'Copy message + list' }).click()
   await expect(page.getByText('Share logged.', { exact: true })).toBeVisible()
-  expect(searches).toEqual([{ address: '3 Bay Ave, Tampa, FL 33602', trade: 'plumbing', radius_mi: 25 }])
-  expect(shares[0].client_id).toBeNull()
+  expect(searches).toEqual([{ property_id: 'home-3', trade: 'plumbing', radius_mi: 25 }])
+  expect(shares[0].property_id).toBe('home-3')
   expect(shares[0].message).toContain(urls[0])
 })
 
@@ -253,7 +239,7 @@ test('website checks update the open list and share without a second search', as
     const body = route.request().postDataJSON()
     searches.push(body)
     await route.fulfill({ json: {
-      search_id: 'pending', client: null, location, trade, radius_mi: 25,
+      search_id: 'pending', property_id: null, client: null, location, trade, radius_mi: 25,
       counts: { total: 2, free_estimates: 0, other: 2 }, pending_estimates: ['place-2'], auto_pick: [],
       results: names.slice(0, 2).map((name, index) => ({
         name, rank: index + 1, place_id: `place-${index + 1}`, gbp_url: urls[index],
@@ -276,7 +262,7 @@ test('website checks update the open list and share without a second search', as
   expect(searches).toHaveLength(1)
 })
 
-test('address-only search leaves empty auto-pick empty and logs null client', async ({ page }) => {
+test('address-only search leaves empty auto-pick empty and logs no property', async ({ page }) => {
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
   const { searches, shares } = await setup(page, { legacy: true, clipboardSpy: false })
   await page.goto('/contractors')
@@ -291,7 +277,7 @@ test('address-only search leaves empty auto-pick empty and logs null client', as
   await expect(page.getByText('Share logged.', { exact: true })).toBeVisible()
   expect(searches).toEqual([{ address, trade: 'plumbing', radius_mi: 25 }])
   const [share] = shares
-  expect(share.client_id).toBeNull()
+  expect(share.property_id).toBeNull()
   expect(share.place_ids).toEqual(['place-1', 'place-4'])
   const systemClipboard = await page.evaluate(() => navigator.clipboard.readText())
   // Windows converts LF to CRLF at the system clipboard boundary.

@@ -49,7 +49,7 @@ async function setup(page: Page, allProperties = properties) {
       documents: [{ document_id: 'doc-1', name: 'Home inspection', type: 'Inspection report' }],
       contacts: [{ title: 'Winter check-in', date: '2026-12-05', actor_id: 'maya' }],
       improvements: [{ category: 'Roof', work_type: 'Replacement', installed_year: 2024 }],
-      interests: [{ label: 'Energy efficiency' }], celebrations: [{ date: '2026-12-09', text: 'Happy home anniversary!' }], history,
+      interests: [{ label: 'Energy efficiency' }], history,
     })
     if (path.endsWith('/documents/doc-1/link')) return send({ url: 'https://documents.example.com/report', expires_in: 60 })
     if (path.endsWith('/operation-preview')) {

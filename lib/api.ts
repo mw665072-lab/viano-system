@@ -1993,7 +1993,6 @@ export interface OutreachContact {
 
 export interface OutreachCard {
     events?: import("./local-events").EventDiscovery | null;
-    celebration?: import("./celebrations").CelebrationPlan | null;
     item_id: string;
     property_id: string;
     address: string;
@@ -2509,7 +2508,7 @@ function loginUrlForCurrentPage(): string {
     const { pathname, search } = window.location;
     const path = pathname + search;
     const protectedBrokerPage = (pathname === '/broker' || pathname.startsWith('/broker/')) &&
-        !['/broker/login', '/broker/register', '/broker/invitation'].includes(pathname) && !pathname.startsWith('/broker/signup');
+        !['/broker/login', '/broker/invitation'].includes(pathname) && !pathname.startsWith('/broker/signup');
     return protectedBrokerPage ? `/broker/login?next=${encodeURIComponent(path)}` : loginUrlFor(path);
 }
 

@@ -66,16 +66,13 @@ export default function AgentLogin({ brokerage = false }: { brokerage?: boolean 
       focusField('password')
     } finally { inFlight.current = false; setBusy(false) }
   }
-  return <AgentAuthShell brokerage={brokerage ? {
-    headline: 'Run your whole team in Viano.',
-    description: 'Invite your agents, see every home they care for, and keep client relationships with the company.',
-  } : undefined}><header>{!brokerage && <span className={s.eyebrow}>YOUR NEXT CONNECTION STARTS HERE</span>}<h1>{brokerage ? 'Brokerage login' : 'Log in'}</h1>{!brokerage && <p className={s.subtitle}>Welcome back. Log in to see today&apos;s outreach.</p>}</header>
+  return <AgentAuthShell brokerage={brokerage}><header><span className={s.eyebrow}>{brokerage ? 'YOUR WHOLE TEAM STARTS HERE' : 'YOUR NEXT CONNECTION STARTS HERE'}</span><h1>{brokerage ? 'Brokerage login' : 'Log in'}</h1><p className={s.subtitle}>{brokerage ? 'Welcome back. Log in to manage your team.' : <>Welcome back. Log in to see today&apos;s outreach.</>}</p></header>
     <nav className={s.tabs} aria-label="Account type"><Link href="/login" aria-current={!brokerage ? 'page' : undefined}>Agent</Link><Link href="/broker/login" aria-current={brokerage ? 'page' : undefined}>Brokerage</Link></nav>
     {params.get('created') === '1' && <p className={s.notice} role="status">Your account is ready. Log in to get started.</p>}
-    {denied && <div role="alert" className={s.error}>{BROKER_ADMIN_ERROR} Use <Link href="/login" className={s.link}>agent login</Link> or <Link href="/broker/register" className={s.link}>register a brokerage with your existing account</Link>.</div>}
+    {denied && <div role="alert" className={s.error}>{BROKER_ADMIN_ERROR} Use <Link href="/login" className={s.link}>agent login</Link>.</div>}
     {brokerLoginRequired && <div role="alert" className={s.error}>This is a brokerage administrator account. Please sign in through <Link href="/broker/login" className={s.link}>Brokerage login</Link>.</div>}
     {error && <div role="alert" className={s.error}>{error}</div>}
-    <form className={s.form} noValidate onSubmit={submit}>
+    <form method="post" className={s.form} noValidate onSubmit={submit}>
       <Field id="email" label="Email" type="email" autoComplete="email" placeholder="you@brokerage.com" value={email} onChange={event => setEmail(event.target.value)} error={invalid.email} disabled={busy} />
       <Field id="password" label="Password" type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} error={invalid.password} disabled={busy} labelAction={<Link className={s.link} href={brokerage ? '/forgot-password?account=broker' : '/forgot-password'}><span className={s.longForgot}>Forgot password?</span><span className={s.shortForgot}>Forgot?</span></Link>} />
       <label className={s.checkbox}><input type="checkbox" checked={remember} onChange={event => setRemember(event.target.checked)} disabled={busy} />Keep me logged in</label>

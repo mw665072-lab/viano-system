@@ -13,7 +13,8 @@ import type { PropertyOpportunityItem } from "@/lib/api"
 import { useOpportunities } from "@/lib/dashboard-data"
 import { appreciationRows, formatGain } from "@/lib/appreciation-view"
 import { boughtLabel } from "@/lib/dashboard-view"
-import { CardError, Chip, DashCard, IconSquare, LoadingLabel, Skeleton, ViewAllLink } from "./ui"
+import { CardError, Chip, DashCard, IconSquare, ViewAllLink } from "./ui"
+import { AppreciatingRowsSkeleton } from "@/components/skeletons/dashboard"
 
 const VIEW_ALL = "/top-appreciating-properties"
 const SHOWN = 3
@@ -65,16 +66,7 @@ export function TopAppreciatingCard({ className = "" }: { className?: string }) 
         {top.locked ? (
           <LockedFeatureNotice capability={top.locked} onPlanChanged={top.onPlanChanged} />
         ) : top.isLoading ? (
-          <div aria-busy="true" className="divide-y divide-surface-border">
-            <LoadingLabel>top appreciating properties</LoadingLabel>
-            {Array.from({ length: SHOWN }).map((_, index) => (
-              <div key={index} className="flex items-center gap-3 py-4">
-                <Skeleton className="h-6 w-6 rounded-full" />
-                <div className="flex-1 space-y-1.5"><Skeleton className="h-4 w-4/5" /><Skeleton className="h-3 w-3/5" /></div>
-                <Skeleton className="h-5 w-16" />
-              </div>
-            ))}
-          </div>
+          <AppreciatingRowsSkeleton count={SHOWN} />
         ) : top.failed ? (
           <CardError onRetry={top.retry} />
         ) : top.properties.length === 0 ? (
@@ -121,15 +113,7 @@ export function TopAppreciatingCardMobile() {
         {top.locked ? (
           <LockedFeatureNotice capability={top.locked} onPlanChanged={top.onPlanChanged} />
         ) : top.isLoading ? (
-          <div aria-busy="true" className="divide-y divide-surface-border">
-            <LoadingLabel>top appreciating properties</LoadingLabel>
-            {Array.from({ length: SHOWN }).map((_, index) => (
-              <div key={index} className="flex items-center gap-3 py-3">
-                <div className="flex-1 space-y-1.5"><Skeleton className="h-4 w-4/5" /><Skeleton className="h-3 w-3/5" /></div>
-                <Skeleton className="h-5 w-16" />
-              </div>
-            ))}
-          </div>
+          <AppreciatingRowsSkeleton count={SHOWN} mobile />
         ) : top.failed ? (
           <CardError onRetry={top.retry} className="mt-2" />
         ) : top.properties.length === 0 ? (

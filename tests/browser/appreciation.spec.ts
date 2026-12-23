@@ -79,7 +79,7 @@ test('unknown access shows skeletons; server denial locks cached allowed access'
   await page.route('**/api/auth/user/me',async route=>{await gate;await route.fulfill({json:{id:'test-agent',capabilities:{features:{property_valuation:{allowed:true}}}}})});
   await page.goto('/top-appreciating-properties');
   await expect(page.getByRole('status',{name:'Loading top appreciating properties'})).toBeVisible();
-  await expect(page.locator('.appreciation-skeleton-row')).toHaveCount(3);
+  await expect(page.getByRole('status',{name:'Loading top appreciating properties'}).locator('[data-slot=skeleton]').first()).toBeVisible();
   release();
   await expect(page.locator('tbody tr')).toHaveCount(10);
   await page.route('**/api/property/opportunities',route=>route.fulfill({status:403,json:{detail:{feature:'property_valuation',requires_upgrade:true}}}));

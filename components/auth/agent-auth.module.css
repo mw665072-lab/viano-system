@@ -1,4 +1,6 @@
 .shell { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); min-height: 100vh; min-height: 100svh; background: #FAF9F6; color: #141414; font-family: Manrope, sans-serif; color-scheme: light; }
+/* Login and recovery are light in both themes, so shared fields must not pick up dark values. */
+.shell:not(.signupShell) { --surface: #FFF; --surface-border: #EAE7E2; --ink: #141414; --ink-body: #4B5563; --ink-muted: #6B7280; --control-border: #E3E5E9; --danger-ink: #B42318; --success-ink: #0F7A47; --chip-green: #E7F6EE; }
 .shell :is(a,button):focus-visible { outline: 2px solid #E8730A; outline-offset: 2px; }
 .brand { background: #1C1C1C; color: #FFF; padding: 48px clamp(32px, 5vw, 80px); display: flex; flex-direction: column; gap: 36px; }
 .logo { display: flex; align-items: center; gap: 8px; font-size: 34px; font-weight: 600; letter-spacing: -.02em; width: fit-content; }
@@ -36,6 +38,7 @@
 .eye { position: absolute; right: 4px; top: 4px; width: 40px; height: 40px; display: grid; place-items: center; border: 0; background: transparent; color: #6B7280; cursor: pointer; border-radius: 8px; }
 .link { color: #C65F05; font-weight: 700; cursor: pointer; }
 .link:hover { color: #9A4A00; }
+.form > .link { font-size: 14px; }
 .labelRow .link { font-size: 13px; }
 .shortForgot { display: none; }
 .checkbox { display: flex; align-items: center; gap: 10px; font-size: 14px; color: #374151; cursor: pointer; }
@@ -43,6 +46,7 @@
 .submit { width: 100%; min-height: 48px; padding: 10px; border: 0; border-radius: 12px; background: #BF5700; color: #FFF; font-size: 15px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; }
 .submit:hover { background: #C65F05; }
 .submit:disabled { opacity: .65; cursor: wait; }
+.submit[data-starting] { opacity: 1; }
 .spinner { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .error { padding: 12px 14px; background: #FDECEC; border-radius: 12px; font-size: 14px; line-height: 1.5; color: #7A1A12; }
@@ -52,10 +56,12 @@
 .names { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .terms { font-size: 13px; color: #6B7280; line-height: 1.6; }
 .notice { padding: 12px 14px; border: 1px solid #E3E5E9; border-radius: 12px; color: #4B5563; font-size: 13px; line-height: 1.6; }
-.resend { font-size: 13px; align-self: flex-start; min-height: 32px; }
-.resend:disabled { color: #6B7280; cursor: default; }
-.code { letter-spacing: .3em; font-size: 22px; }
-@media (min-width:768px) and (max-width:999px) { .shell { grid-template-columns: minmax(0, 44fr) minmax(0, 56fr); } .brand { padding: 40px 24px; } .formPanel { padding: 40px 20px; } .pitch h2 { font-size: 38px; } .card { padding: 24px; } .features li { padding: 12px; font-size: 12px; } }
+@media (min-width:768px) and (max-width:1099px) {
+  .shell { grid-template-columns: minmax(0, 1fr); }
+  .brand { display: none; }
+  .formPanel { gap: 22px; }
+  .mobileLogo { display: block; width: 100%; max-width: 460px; }
+}
 @media (max-width:767px) {
   .shell { display: block; padding: 40px 24px 32px; }
   .brand { display: none; }
@@ -161,13 +167,6 @@
   .signupShell .inviteNote { padding: 8px 10px; }
   .signupShell .progress li > span { margin-bottom: 6px; }
 }
-@media (min-width: 768px) and (max-width: 1099px) {
-  .signupShell { grid-template-columns: minmax(0, 1fr); }
-  .signupShell .brand { display: none; }
-  .signupShell .formPanel { gap: 22px; }
-  .signupShell .mobileLogo { display: block; width: 100%; max-width: 460px; }
-  .signupShell .card { padding: 36px; }
-}
 @media (max-width: 767px) {
   .signupShell { padding: 28px 20px 32px; }
   .signupShell .signupTabs { display: none; }
@@ -178,25 +177,8 @@
 
 .logoRow { display: flex; align-items: center; gap: 12px; }
 .brokerageChip { padding: 5px 10px; border-radius: 999px; background: #3A2210; color: #F5C89A; font-size: 11px; font-weight: 800; white-space: nowrap; }
-.brokerageShell .brand { background: #141414; }
-.brokerageShell .pitch h2 { font-size: 38px; }
-.brokerageShell .card { max-width: 460px; padding: 32px; gap: 20px; border-radius: 24px; background: var(--surface, #FFF); }
-.brokerageShell .card h1 { font-size: 26px; }
-.brokerageShell .form { gap: 16px; }
-.brokerageShell .error { background: var(--chip-red, #FDECEC); color: var(--danger-ink, #7A1A12); }
-.brokerageShell .input { height: 48px; }
-.brokerageShell .submit { min-height: 48px; }
-@media (min-width: 768px) and (max-width: 1099px) {
-  .brokerageShell .brand { display: flex; padding: 32px; }
-  .brokerageShell .mobileLogo { display: none; }
-}
-@media (max-width: 767px) {
-  .brokerageShell .card { padding: 24px; border: 1px solid var(--surface-border, #E3E5E9); }
-  .brokerageShell .input { height: 52px; }
-  .brokerageShell .submit { min-height: 52px; }
-}
-
-.brokerageShell .subtitle strong { overflow-wrap: anywhere; }
+.signupShell .error { background: var(--chip-red, #FDECEC); color: var(--danger-ink, #7A1A12); }
+.subtitle strong { overflow-wrap: anywhere; }
 .codeGroup { display: grid; gap: 8px; }
 .codeGroup legend { width: 100%; }
 .codeLegend { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

@@ -8,17 +8,11 @@ import { UpgradeModal } from "@/components/billing/upgrade-modal"
 import { errorMessage, useOpportunities } from "@/lib/dashboard-data"
 import { appreciationRows, formatGain, gainPercentage, purchaseDate } from "@/lib/appreciation-view"
 import type { PropertyOpportunityItem } from "@/lib/api"
+import { AppreciatingCardsSkeleton } from "@/components/skeletons/pages"
 import "./appreciation.css"
 
 const PAGE_SIZE = 10
 const FOOTNOTE = "Estimated gain since purchase. Estimates refresh when a property's home value is updated."
-
-function Loading() {
-  return <div className="appreciation-loading" role="status" aria-label="Loading top appreciating properties" aria-busy="true">
-    <div className="appreciation-summary">{[0, 1].map(i => <div className="appreciation-tile" key={i}><div className="appreciation-skeleton" /><div className="appreciation-skeleton appreciation-skeleton-value" /></div>)}</div>
-    <div className="appreciation-card">{[0, 1, 2].map(i => <div className="appreciation-skeleton-row" key={i}><div className="appreciation-skeleton" /><div className="appreciation-skeleton" /></div>)}</div>
-  </div>
-}
 
 function ViewProperty({ property }: { property: PropertyOpportunityItem }) {
   return <Link className="appreciation-button" href={`/properties?id=${encodeURIComponent(property.property_id)}`} aria-label={`View property: ${property.address || property.property_name}`}>View property</Link>
@@ -59,7 +53,7 @@ export default function TopAppreciatingPropertiesPage() {
       <span className="appreciation-lock"><LockKeyhole size={24} aria-hidden /></span>
       <h2>Top appreciating is available on a paid plan.</h2>
       <button className="appreciation-button appreciation-primary" onClick={() => setUpgradeOpen(true)}>Upgrade plan</button>
-    </div> : loading ? <Loading /> : failed ? <div className="appreciation-card appreciation-state" role="alert">
+    </div> : loading ? <AppreciatingCardsSkeleton /> : failed ? <div className="appreciation-card appreciation-state" role="alert">
       <h2>Couldn&apos;t load top appreciating properties.</h2>
       <p>{access === "unavailable" ? "Feature access could not be checked." : errorMessage(request.error)}</p>
       <button className="appreciation-button" onClick={retry}>Retry</button>
