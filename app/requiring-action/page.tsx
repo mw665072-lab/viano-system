@@ -9,6 +9,7 @@ import { errorMessage, useRequiringAction, useUpcomingTouchpoints } from "@/lib/
 import { getSystemTone, sortedSystems, systemLabels, systemName } from "@/lib/home-systems"
 import { formatSystemType } from "@/lib/system-status"
 import { SystemIcon } from "@/components/manage-properties/detail/system-icon"
+import { AttentionCardsSkeleton, AttentionSkeleton } from "@/components/skeletons/pages"
 import "./attention.css"
 
 const PAGE_SIZE = 5
@@ -16,10 +17,7 @@ const category = (type: string) => type === "hvac" || type === "ac" ? "hvac" : t
 const labels: Record<string, string> = { hvac: "HVAC", water_heater: "Water heater", other: "Other" }
 
 export default function RequiringActionPage() {
-  return <Suspense fallback={<Loading />}><Attention /></Suspense>
-}
-function Loading() {
-  return <div className="attention-loading" role="status" aria-label="Loading properties">{Array.from({length:3}, (_, i) => <div className="attention-card animate-pulse" key={i}><div className="attention-placeholder" />{[0,1].map(row => <div className="attention-placeholder" key={row} />)}</div>)}</div>
+  return <Suspense fallback={<AttentionSkeleton />}><Attention /></Suspense>
 }
 function Attention() {
   const request = useRequiringAction()
@@ -72,7 +70,7 @@ function Attention() {
     <div className="attention-toolbar"><div className="attention-filters" aria-label="Filter systems">{["all", ...["hvac","water_heater","other"].filter(value => types.has(value) || value === type)].map(value => <button key={value} aria-pressed={type === value} onClick={() => update({type:value,shown:String(PAGE_SIZE)})}>{value === "all" ? <><span className="attention-desktop">All systems</span><span className="attention-mobile">All</span> · {count}</> : labels[value]}</button>)}</div><div className="attention-sort"><span>Grouped by property</span><label>Sort: <select aria-label="Sort properties" value={sort} onChange={event => update({sort:event.target.value})}><option value="urgent">Most urgent</option><option value="systems">Most systems</option><option value="client">Client A–Z</option></select></label></div></div>
     <div className="attention-info"><Info size={20} aria-hidden /><p className="attention-desktop">These systems are past their typical lifespan. One message per property covers every system listed under it.</p><p className="attention-mobile">Grouped by property — one message covers every system listed.</p></div>
     {failure && <div role="alert" className="attention-error">{failure}<button onClick={() => setFailure(null)}>Close</button></div>}
-    {request.isLoading ? <Loading /> : request.error ? <div role="alert" className="attention-card attention-empty"><p>{errorMessage(request.error)}</p><button className="attention-button" onClick={() => void request.refresh().catch(() => {})}>Retry</button></div> : !groups.length ? <div className="attention-card attention-empty"><h2>{count ? "No systems match this filter." : "Nothing needs attention right now."}</h2><p>{count ? "Choose another system type to see more properties." : "We'll flag systems here as they reach the end of their typical life."}</p><Link className="attention-button" href="/dashboard">Back to dashboard</Link></div> : <div className="attention-list">{groups.slice(0,shown).map(property => {
+    {request.isLoading ? <AttentionCardsSkeleton /> : request.error ? <div role="alert" className="attention-card attention-empty"><p>{errorMessage(request.error)}</p><button className="attention-button" onClick={() => void request.refresh().catch(() => {})}>Retry</button></div> : !groups.length ? <div className="attention-card attention-empty"><h2>{count ? "No systems match this filter." : "Nothing needs attention right now."}</h2><p>{count ? "Choose another system type to see more properties." : "We'll flag systems here as they reach the end of their typical life."}</p><Link className="attention-button" href="/dashboard">Back to dashboard</Link></div> : <div className="attention-list">{groups.slice(0,shown).map(property => {
       const message = scheduled.data?.touchpoints.filter(item => item.property_id === property.property_id).sort((a,b) => a.scheduled_for.localeCompare(b.scheduled_for))[0]
       const date = message && !Number.isNaN(Date.parse(message.scheduled_for)) ? new Date(message.scheduled_for).toLocaleDateString("en-US",{month:"short",day:"numeric",timeZone:"UTC"}) : null
       const messageHref = message ? `/messages?month=${message.scheduled_for.slice(0,7)}&id=${encodeURIComponent(message.message_id)}&client=${encodeURIComponent(property.property_id)}` : `/messages?view=client&client=${encodeURIComponent(property.property_id)}&property=${encodeURIComponent(property.property_id)}`

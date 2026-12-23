@@ -11,6 +11,7 @@ import { AlertCircle, Loader2, X, Upload, FileText, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button';
 import { propertyAPI, processAPI, documentAPI, PropertyResponse, ProcessSummaryResponse, MessageResponse, CMAResponse, getCurrentUserId } from '@/lib/api';
 import { Document, Packer, Paragraph, TextRun, HeadingLevel, AlignmentType, Table, TableRow, TableCell, WidthType, BorderStyle } from 'docx';
+import { PropertiesSkeleton } from "@/components/skeletons/pages"
 
 
 
@@ -888,7 +889,7 @@ const Page = () => {
 
 // useSearchParams (for ?status=) needs a Suspense boundary for static prerendering.
 const ManagePropertiesPage = () => (
-    <Suspense fallback={<div className="h-full bg-page" />}>
+    <Suspense fallback={<PropertiesSkeleton />}>
         <Page />
     </Suspense>
 )

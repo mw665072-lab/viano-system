@@ -8,6 +8,7 @@ import { blockerLabel, brokerageDate, operationLabel } from './broker-copy'
 import { useBrokerWorkspace } from './broker-shell'
 import { StatusBadge } from './broker-ui'
 import s from './broker-overview.module.css'
+import { BrokerOverviewSkeleton } from '@/components/skeletons/broker'
 
 const shortcuts = [
   ['Invite agent', '/broker/agents#invite', UserPlus],
@@ -44,7 +45,7 @@ export default function BrokerOverview() {
   })
   const overview = request.data
   if (request.error || billingRequest.error) return <div className={`${s.card} ${s.error}`} role="alert">Couldn&apos;t load your brokerage. <button className={s.button} onClick={() => billingRequest.error ? billingRequest.retry() : request.retry()}>Try again</button></div>
-  if (!overview || !billing) return <div role="status" aria-label="Loading brokerage" className={s.stats}>{[0, 1, 2, 3].map(index => <div key={index} className={`${s.card} ${s.stat}`}><div className={s.skeleton} /><div className={s.skeleton} /></div>)}</div>
+  if (!overview || !billing) return <BrokerOverviewSkeleton />
 
   const subscription = billing.subscription
   const active = Boolean(subscription?.active && overview.seat_limit > 0)

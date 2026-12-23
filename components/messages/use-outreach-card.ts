@@ -421,7 +421,7 @@ export function useOutreachCard(itemId: string, { listedCheck, onChanged, enable
     changed()
   }
 
-  /** A celebration or event choice changed the draft: load it again. */
+  /** An event choice changed the draft: load it again. */
   const draftInputsChanged = () => {
     setLoadVersion((v) => v + 1)
     setPrepareDone(false)

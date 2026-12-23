@@ -9,6 +9,7 @@ import { brokerageDate, brokerageError } from './broker-copy'
 import { useBrokerWorkspace } from './broker-shell'
 import { BrokerDialog, StatusBadge } from './broker-ui'
 import s from './broker-overview.module.css'
+import { BrokerAgentsSkeleton } from '@/components/skeletons/broker'
 
 const PAGE_SIZE = 50
 const MAX_ALLOCATION = 100_000
@@ -160,7 +161,7 @@ export default function BrokerAgents() {
       {billing && !billing.subscription?.active && <p className={s.muted}><Link className="underline" href="/broker/plans">Choose a plan</Link> to invite agents.</p>}
       {error && <p className={s.inlineError} role="alert">{error}</p>}
     </section>
-    {request.error ? <div className={s.error} role="alert">Could not load agents. <button className={s.button} onClick={request.retry}>Try again</button></div> : !request.data ? <p role="status">Loading agents…</p> : <>
+    {request.error ? <div className={s.error} role="alert">Could not load agents. <button className={s.button} onClick={request.retry}>Try again</button></div> : !request.data ? <BrokerAgentsSkeleton /> : <>
       <section className={`${s.card} ${s.section}`}><h2>Team</h2>{request.data.items.length ? <table className={s.table}>
         <thead><tr>{['Agent', 'Role', 'Allocation', 'Portfolio', 'Actions'].map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
         <tbody>{request.data.items.map(agent => <Row key={`${agent.user_id}:${agent.revision}`} agent={agent} bid={bid} refresh={refreshTeam}

@@ -1,5 +1,4 @@
 "use client"
-import { CelebrationEditor } from "./celebration-editor"
 import { EventSuggestions } from "./event-suggestions"
 import { VerificationPanel } from "@/components/manage-properties/verification-panel"
 
@@ -287,7 +286,6 @@ function MessageCardBody({
               </div>
             )}
 
-            {card.celebration && <CelebrationEditor key={`${card.celebration.plan_id}:${card.celebration.revision}`} plan={card.celebration} onChanged={s.draftInputsChanged} />}
             {!card.withdrawn && card.events && <EventSuggestions key={`${itemId}:${card.events.search_id}:${card.events.selected?.candidate_id}:${card.events.status}`} itemId={itemId} initial={card.events} onChanged={s.draftInputsChanged} />}
 
             {/* Message to the homeowner (a System Update Check offers an optional question instead) */}

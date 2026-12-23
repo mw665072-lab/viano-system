@@ -21,7 +21,6 @@ async function setup(page: Page, authenticated = false, agent = false) {
     if (path === '/api/auth/user/me') return send({ user_id: 'u', first_name: 'Test', last_name: 'Owner', email: 'owner@example.com', mobile_number: '+17275550112', email_verified: false, phone_verified: state.verified, sms_consent: false })
     if (path === '/api/auth/otp/phone/send') return send({ success: true, message: 'Code sent' })
     if (path === '/api/auth/otp/phone/verify') { state.verified = true; return send({ success: true, phone_verified: true }) }
-    if (path === '/api/brokerages/register') { state.member = true; return send({}) }
     if (path === '/api/billing/status') return send({
       user_id: 'u', has_subscription: agent, funding_source: agent ? 'brokerage' : 'individual', brokerage_name: 'QA Realty',
       total_properties: 7, active_properties: 6, property_limit: 10, plan: agent ? 'brokerage' : 'free', plan_name: agent ? 'Brokerage plan' : 'Free Plan', monthly_cost: 0,
@@ -169,19 +168,6 @@ for (const width of [1440, 390]) {
   }
 }
 
-for (const theme of ['light', 'dark']) {
-  test(`existing account screenshot ${theme}`, async ({ page }, info) => {
-    const state = await setup(page, true)
-    state.member = false
-    await page.setViewportSize({ width: 1440, height: 1000 })
-    await page.addInitScript(value => localStorage.setItem('theme', value), theme)
-    await page.goto('/broker/register')
-    await expect(page.getByRole('button', { name: 'Create company' })).toBeVisible()
-    await expect(page.getByText(/Signed in as owner@example.com/)).toBeVisible()
-    await page.screenshot({ path: info.outputPath('register.png'), fullPage: true, style: 'nextjs-portal { display: none }' })
-  })
-}
-
 test('company login uses the brokerage endpoint and opens its workspace', async ({ page }) => {
   const state = await setup(page)
   await page.goto('/broker/login', { waitUntil: 'domcontentloaded' })
@@ -322,17 +308,16 @@ test('a signed-in brokerage agent sees the administrator login error', async ({ 
   await expect(page.getByRole('navigation', { name: 'Brokerage navigation' })).toHaveCount(0)
 })
 
-test('existing account verifies its mobile number before registering a company', async ({ page }) => {
-  const state = await setup(page, true); state.member = false; state.verified = false
-  await page.goto('/broker/register')
-  await expect(page.getByRole('button', { name: 'Create company' })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Send text code' }).click()
-  await page.getByRole('textbox', { name: 'Text message code digit 1' }).fill('123456')
-  await page.getByRole('button', { name: 'Verify mobile number', exact: true }).click()
-  await page.getByLabel('Company name').fill('New Company')
-  await page.getByRole('button', { name: 'Create company' }).click()
-  await expect(page).toHaveURL(/\/broker\/plans$/)
-  expect(state.writes.find(w => w.path === '/api/brokerages/register')?.body).toEqual({ name: 'New Company' })
+test('existing-account company registration is gone', async ({ page }) => {
+  await setup(page, true, true)
+  await page.goto('/broker/signup')
+  await expect(page.getByRole('heading', { name: 'Register your company' })).toBeVisible()
+  await expect(page).toHaveURL(/\/broker\/signup$/)
+  await expect(page.locator('a[href*="/broker/register"]')).toHaveCount(0)
+  await page.goto('/broker/login?access=denied')
+  await expect(page.getByText('This account is not a brokerage administrator.', { exact: false })).toBeVisible()
+  await expect(page.locator('a[href*="/broker/register"]')).toHaveCount(0)
+  expect((await page.goto('/broker/register'))?.status()).toBe(404)
 })
 
 test('disabled test activation still permits a custom quote', async ({ page }) => {

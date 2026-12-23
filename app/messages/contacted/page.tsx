@@ -6,7 +6,6 @@ import { ArrowLeft, CheckCircle2, Eye, History, SearchX } from "lucide-react"
 import { getFriendlyErrorMessage, outreachAPI, type OutreachContactedItem, type OutreachContactedResponse } from "@/lib/api"
 import { formatDay } from "@/lib/outreach-dates"
 import { useKeyedRequest } from "@/lib/use-keyed-request"
-import { Skeleton } from "@/components/ui/skeleton"
 import { KindBadge } from "@/components/messages/kind-badge"
 import { ErrorBox } from "@/components/messages/list-states"
 import { MessageCard } from "@/components/messages/message-card"
@@ -19,6 +18,7 @@ import {
   pageCount,
   pageSlice,
 } from "@/components/messages/panel-parts"
+import { ContactedRowsSkeleton, ContactedSkeleton } from "@/components/skeletons/messages"
 
 const LIMIT = 50
 
@@ -91,20 +91,7 @@ function RecentlyContacted() {
               </div>
             )}
 
-            {isLoading && (
-              <div aria-busy="true" aria-label="Loading">
-                {Array.from({ length: 5 }).map((_, i) => (
-                  <div key={i} className={`px-4 py-3 flex items-center gap-3 ${i !== 4 ? "border-b border-gray-100 dark:border-white/10" : ""}`}>
-                    <Skeleton className="w-10 h-10 rounded-full flex-shrink-0" />
-                    <div className="flex-1 min-w-0 space-y-2">
-                      <Skeleton className="h-4 w-32 max-w-full" />
-                      <Skeleton className="h-3 w-48 max-w-full" />
-                    </div>
-                    <Skeleton className="h-8 w-[100px] rounded-lg flex-shrink-0" />
-                  </div>
-                ))}
-              </div>
-            )}
+            {isLoading && <ContactedRowsSkeleton />}
 
             {!isLoading && !!error && !data && (
               <div className="p-4">
@@ -234,7 +221,7 @@ function ContactedRow({
 
 export default function RecentlyContactedPage() {
   return (
-    <Suspense fallback={<div className="h-full bg-[#F8F9FB] dark:bg-[#0f0f0f]" />}>
+    <Suspense fallback={<ContactedSkeleton />}>
       <RecentlyContacted />
     </Suspense>
   )

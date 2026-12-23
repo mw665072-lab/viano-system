@@ -1,5 +1,5 @@
 "use client";
-import { Building2, User, LogOut, Shield, Wrench, LayoutDashboard, MessageSquare, Sparkles } from "lucide-react";
+import { Building2, User, LogOut, MessageSquare, Sparkles } from "lucide-react";
 import { useRouter, usePathname } from 'next/navigation';
 import { clearAuth, getStoredUserInfo } from '@/lib/api';
 import { usePlanUpgrade } from '@/components/billing/use-plan-upgrade';
@@ -8,6 +8,7 @@ import { BrokerageMemberCard } from '@/components/billing/brokerage-member';
 import { formatUserRole, useCurrentUser } from '@/lib/current-user';
 import { ThemeToggle } from '@/common/theme/theme-toggle';
 import { useSmsConsent } from '@/common/sms-consent/sms-consent-provider';
+import { activeNavId, NAV_ITEMS, type NavItem } from './nav';
 import Image from 'next/image';
 import { useState, useRef } from 'react';
 
@@ -41,30 +42,12 @@ export default function Sidebar({ onClose, inactive = false }: SidebarProps) {
   const membership = useBrokerMembership();
   const memberCompany = membership?.role === 'agent' ? membership.name : '';
 
-  const menuItems = [
+  const menuItems: NavItem[] = [
     ...(membership?.can_manage ? [{ id: 'broker', label: 'Brokerage', icon: Building2, href: '/broker' }] : []),
-    { id: "dashboard", label: "Dashboard", icon: LayoutDashboard, href: "/dashboard" },
-    { id: "messages", label: "Messages", icon: MessageSquare, href: "/messages" },
-    { id: "properties", label: "Manage Properties", icon: Building2, href: "/manage-properties" },
-    { id: "shield", label: "Shield", icon: Shield, href: "/shield", badge: "BETA" },
-    { id: "contractors", label: "Contractors", icon: Wrench, href: "/contractors" },
+    ...NAV_ITEMS,
   ];
 
-  const getActiveId = () => {
-    if (pathname.startsWith('/broker')) return 'broker';
-    if (pathname === '/dashboard' || pathname === '/') return 'dashboard';
-    // The dashboard's "View all" pages.
-    if (['/recent-alerts', '/requiring-action', '/top-appreciating-properties', '/upcoming-touchpoints'].some(p => pathname.startsWith(p))) return 'dashboard';
-    if (pathname.startsWith('/messages')) return 'messages';
-    if (pathname.startsWith('/manage-properties') || pathname.startsWith('/properties') || pathname.startsWith('/add-properties')) return 'properties';
-    if (pathname.startsWith('/shield')) return 'shield';
-    if (pathname.startsWith('/contractors')) return 'contractors';
-    if (pathname.startsWith('/profile')) return 'profile';
-    // Anything else (billing, a page that doesn't exist) highlights nothing.
-    return null;
-  };
-
-  const activeItem = inactive ? null : getActiveId();
+  const activeItem = inactive ? null : activeNavId(pathname);
 
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cancelClose = () => {

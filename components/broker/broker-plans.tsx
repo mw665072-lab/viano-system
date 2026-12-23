@@ -11,6 +11,7 @@ import { useBrokerWorkspace } from './broker-shell'
 import { BrokerDialog } from './broker-ui'
 import s from './broker-overview.module.css'
 import p from './broker-billing.module.css'
+import { BrokerPlansSkeleton } from '@/components/skeletons/broker'
 
 const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 })
 const cost = (cents: number) => currency.format(cents / 100)
@@ -205,7 +206,7 @@ export default function BrokerPlans({ bid, onboarding = false, checkoutResult }:
     finally { locked.current = false; setBusy(false) }
   }
   if (!data && billingRequest.error) return <PortfolioError retry={billingRequest.retry}>Plans could not be loaded.</PortfolioError>
-  if (!data) return <p role="status">Loading brokerage plans…</p>
+  if (!data) return <BrokerPlansSkeleton />
 
   const plans = [...data.plans].sort((a, b) => a.monthly_price_cents - b.monthly_price_cents)
   const reserved = overview?.seats_reserved ?? 0
@@ -213,7 +214,7 @@ export default function BrokerPlans({ bid, onboarding = false, checkoutResult }:
   const committed = Math.max(allocated, (overview?.active_properties ?? 0) + (overview?.pending_properties ?? 0))
 
   return <>
-    {onboarding && !sub?.active && <section className={`${s.card} ${p.card}`}><SignupProgress labels={BROKER_STEPS} step={3} numbered /><p>Choose a plan to get started.</p></section>}
+    {onboarding && !sub?.active && <section className={`${s.card} ${p.card}`}><SignupProgress labels={BROKER_STEPS} step={3} /><p>Choose a plan to get started.</p></section>}
     {data.test_mode && <div className={p.notice}><strong>Test mode.</strong> No card is taken and plans last 30 days without renewing. Switching plans doesn&apos;t extend the end date.</div>}
     {!data.test_mode && data.stripe_test_mode && (stripePlan || plans.some(plan => plan.stripe_checkout)) && <p className={p.notice}>Stripe test mode. Use a Stripe test card.</p>}
     {checkoutResult === 'success' && (awaitingCheckout

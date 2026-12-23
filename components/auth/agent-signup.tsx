@@ -6,8 +6,11 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import { ApiError, authAPI, isAuthenticated, safeNextPath } from '@/lib/api'
 import AgentAuthShell from './agent-auth-shell'
 import { Field, Submit, focusField } from './agent-auth-fields'
+import { EMPTY_CODE } from './broker-signup-state'
+import { CodeBoxes, focusFirstCode, ResendCode } from './signup-fields'
 import s from './agent-auth.module.css'
 
+const EMPTY_CODES = { phone_otp: EMPTY_CODE, email_otp: EMPTY_CODE }
 type Details = { first_name: string; last_name: string; email: string; username: string; mobile_number: string; password: string }
 const initial: Details = { first_name: '', last_name: '', email: '', username: '', mobile_number: '', password: '' }
 function phoneNumber(value: string) {
@@ -33,7 +36,7 @@ export default function AgentSignup() {
   const [details, setDetails] = useState<Details>(initial)
   const [verify, setVerify] = useState(false)
   const [emailEnabled, setEmailEnabled] = useState(false)
-  const [codes, setCodes] = useState({ phone_otp: '', email_otp: '' })
+  const [codes, setCodes] = useState(EMPTY_CODES)
   const [cooldown, setCooldown] = useState({ phone: 0, email: 0 })
   const [busy, setBusy] = useState(false)
   const locked = useRef(false)
@@ -49,7 +52,10 @@ export default function AgentSignup() {
   }, [])
 
   function fail(fields: Record<string, string>, message = 'Check the highlighted fields.') {
-    setInvalid(fields); setError(message); focusField(Object.keys(fields)[0])
+    const first = Object.keys(fields)[0]
+    setInvalid(fields); setError(message)
+    if (first.endsWith('_otp')) focusFirstCode(first)
+    else focusField(first)
   }
   function validate() {
     const fields: Record<string, string> = {}
@@ -71,8 +77,8 @@ export default function AgentSignup() {
     if (locked.current) return
     setError(''); setInvalid({}); setNotice('')
     const fields = verify ? {
-      ...(!/^\d{6}$/.test(codes.phone_otp) ? { phone_otp: 'Enter the 6-digit SMS code.' } : {}),
-      ...(emailEnabled && !/^\d{6}$/.test(codes.email_otp) ? { email_otp: 'Enter the 6-digit email code.' } : {}),
+      ...(!codes.phone_otp.every(Boolean) ? { phone_otp: 'Enter the 6-digit SMS code.' } : {}),
+      ...(emailEnabled && !codes.email_otp.every(Boolean) ? { email_otp: 'Enter the 6-digit email code.' } : {}),
     } : validate()
     if (Object.keys(fields).length) { fail(fields); return }
     locked.current = true; setBusy(true)
@@ -83,11 +89,11 @@ export default function AgentSignup() {
         const available = await send('email')
         setEmailEnabled(available)
         if (!available && requireEmail) { setError('Email verification is required to join a brokerage, but is currently unavailable. Please try again later.'); return }
-        setCodes({ phone_otp: '', email_otp: '' }); setVerify(true); focusField('phone_otp')
+        setCodes(EMPTY_CODES); setVerify(true); focusFirstCode('phone_otp')
       } else {
-        const result = await authAPI.signup({ ...details, first_name: details.first_name.trim(), last_name: details.last_name.trim(), email: details.email.trim(), username: details.username.trim(), mobile_number: phoneNumber(details.mobile_number), phone_otp: codes.phone_otp, ...(emailEnabled ? { email_otp: codes.email_otp } : {}) })
+        const result = await authAPI.signup({ ...details, first_name: details.first_name.trim(), last_name: details.last_name.trim(), email: details.email.trim(), username: details.username.trim(), mobile_number: phoneNumber(details.mobile_number), phone_otp: codes.phone_otp.join(''), ...(emailEnabled ? { email_otp: codes.email_otp.join('') } : {}) })
         if (!result.success) throw new Error('Signup failed')
-        setDetails(initial); setCodes({ phone_otp: '', email_otp: '' })
+        setDetails(initial); setCodes(EMPTY_CODES)
         router.replace(`${loginPath}&created=1`)
       }
     } catch (error) {
@@ -96,7 +102,7 @@ export default function AgentSignup() {
         const raw = error instanceof Error ? error.message.toLowerCase() : ''
         if (/verification|otp/.test(raw)) {
           const field = raw.includes('email') ? 'email_otp' : 'phone_otp'
-          setCodes({ phone_otp: '', email_otp: '' }); fail({ [field]: 'Request a new code and try again.' }, message)
+          setCodes(EMPTY_CODES); fail({ [field]: 'Request a new code and try again.' }, message)
         } else {
           setVerify(false)
           const field = raw.includes('password') ? 'password' : 'email'
@@ -111,23 +117,31 @@ export default function AgentSignup() {
     try {
       if (!await send(channel)) throw new Error('Unavailable')
       const field = channel === 'phone' ? 'phone_otp' : 'email_otp'
-      setCodes(value => ({ ...value, [field]: '' })); setInvalid({}); setNotice(`A new ${channel === 'phone' ? 'SMS' : 'email'} code has been sent.`); focusField(field)
+      setCodes(value => ({ ...value, [field]: EMPTY_CODE })); setInvalid({}); setNotice(`A new ${channel === 'phone' ? 'SMS' : 'email'} code has been sent.`); focusFirstCode(field)
     } catch { setError('We couldn’t send a new code. Please try again.') }
     finally { locked.current = false; setBusy(false) }
   }
   function field(id: keyof Details, label: string, autoComplete: string, type = 'text', placeholder?: string, hint?: string) {
     return <Field id={id} label={label} autoComplete={autoComplete} type={type} placeholder={placeholder} hint={hint} value={details[id]} onChange={event => setDetails(value => ({ ...value, [id]: event.target.value }))} error={invalid[id]} disabled={busy} />
   }
+  function codeEntry(channel: 'phone' | 'email') {
+    const id = channel === 'phone' ? 'phone_otp' : 'email_otp'
+    return <div className={s.codeGroup}>
+      <CodeBoxes id={id} label={channel === 'phone' ? 'SMS code' : 'Email code'} digits={codes[id]} disabled={busy} errorId={invalid[id] ? `${id}-error` : undefined}
+        onChange={digits => { setCodes(value => ({ ...value, [id]: digits })); setInvalid(value => ({ ...value, [id]: '' })) }} />
+      {invalid[id] && <p id={`${id}-error`} className={s.fieldError}>{invalid[id]}</p>}
+      <ResendCode name={channel === 'phone' ? 'SMS code' : 'email code'} remaining={cooldown[channel]} disabled={busy} onResend={() => void resend(channel)} />
+    </div>
+  }
   function legal(label: string, url: string | undefined) {
     return url && /^https?:\/\//.test(url) ? <a className={s.link} href={url} target="_blank" rel="noreferrer">{label}</a> : <button type="button" className={s.link} onClick={() => setLegalNotice(`${label} is not available here yet. Please contact your Viano support representative for a copy.`)}>{label}</button>
   }
   return <AgentAuthShell><header><h1>{verify ? 'Enter your code' : 'Create an account'}</h1><p className={s.subtitle}>{verify ? `We sent a 6-digit code to ${details.mobile_number}${emailEnabled ? ` and a separate code to ${details.email}` : ''}.` : 'Start keeping in touch with your past clients.'}</p></header>
     {error && <div role="alert" className={s.error}>{error}</div>}{notice && <p role="status" className={s.notice}>{notice}</p>}
-    <form className={s.form} noValidate onSubmit={submit}>
+    <form method="post" className={s.form} noValidate onSubmit={submit}>
       {verify ? <>
-        <Field id="phone_otp" label="SMS code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={codes.phone_otp} onChange={event => setCodes(value => ({ ...value, phone_otp: event.target.value.replace(/\D/g, '').slice(0, 6) }))} error={invalid.phone_otp} disabled={busy} />
-        <button type="button" className={`${s.link} ${s.resend}`} disabled={busy || cooldown.phone > 0} onClick={() => resend('phone')}>{cooldown.phone ? `Send a new SMS code in ${cooldown.phone}s` : 'Send a new SMS code'}</button>
-        {emailEnabled && <><Field id="email_otp" label="Email code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={codes.email_otp} onChange={event => setCodes(value => ({ ...value, email_otp: event.target.value.replace(/\D/g, '').slice(0, 6) }))} error={invalid.email_otp} disabled={busy} /><button type="button" className={`${s.link} ${s.resend}`} disabled={busy || cooldown.email > 0} onClick={() => resend('email')}>{cooldown.email ? `Send a new email code in ${cooldown.email}s` : 'Send a new email code'}</button></>}
+        {codeEntry('phone')}
+        {emailEnabled && codeEntry('email')}
         <Submit busy={busy}>{busy ? 'Verifying…' : 'Verify'}</Submit><button type="button" className={s.link} disabled={busy} onClick={() => { setVerify(false); setError(''); setInvalid({}); focusField('first_name') }}>Back to your details</button>
       </> : <>
         <div className={s.names}>{field('first_name', 'First name', 'given-name')}{field('last_name', 'Last name', 'family-name')}</div>

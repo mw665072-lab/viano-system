@@ -8,7 +8,6 @@ import { getFriendlyErrorMessage } from "@/lib/api"
 import { typeChip } from "@/lib/dashboard-view"
 import { PERMIT_CHECK_COPY, permitCheckStatus } from "@/lib/permit-check"
 import { clientFirstName, dueChip, googleCalendarUrl, icsEvent, shortDay } from "@/lib/messages-view"
-import { CelebrationEditor } from "../celebration-editor"
 import { EventSuggestions } from "../event-suggestions"
 import { SystemUpdateCheck } from "../system-update-check"
 import type { OutreachCardState } from "../use-outreach-card"
@@ -120,7 +119,7 @@ function Banner({ icon, children, tone = "gray" }: { icon: ReactNode; children: 
   )
 }
 
-/** The existing per-kind tools: System Update Check, insurance check, celebration and local events. */
+/** The existing per-kind tools: System Update Check, insurance check and local events. */
 export function CardExtras({ s }: { s: OutreachCardState }) {
   const { card } = s
   if (!card || s.loadError) return null
@@ -131,9 +130,6 @@ export function CardExtras({ s }: { s: OutreachCardState }) {
       )}
       {s.review && (
         <SystemUpdateCheck review={s.review} propertyId={card.property_id} homeowner={card.homeowner || "the homeowner"} onAnswered={s.reviewAnswered} />
-      )}
-      {card.celebration && (
-        <CelebrationEditor key={`${card.celebration.plan_id}:${card.celebration.revision}`} plan={card.celebration} onChanged={s.draftInputsChanged} />
       )}
       {!card.withdrawn && card.events && (
         <EventSuggestions

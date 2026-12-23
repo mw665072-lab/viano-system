@@ -5,6 +5,8 @@ import { useBrokerWorkspace } from './broker-shell'
 import { PortfolioError, usePortfolioAgents } from './broker-portfolio-ui'
 import s from './broker-overview.module.css'
 import p from './broker-billing.module.css'
+import { LinesSkeleton } from '@/components/skeletons/pages'
+import { BrokerSettingsSkeleton } from '@/components/skeletons/broker'
 
 export default function BrokerSettings() {
   const { membership, overviewRequest } = useBrokerWorkspace()
@@ -15,7 +17,7 @@ export default function BrokerSettings() {
   const plan = <Link className={p.link} href="/broker/plans">Change your plan</Link>
 
   if (overviewRequest.error) return <PortfolioError retry={overviewRequest.retry}>Could not load brokerage settings.</PortfolioError>
-  if (!company) return <p role="status">Loading brokerage settings…</p>
+  if (!company) return <BrokerSettingsSkeleton />
   return <section className={`${s.card} ${p.card}`} aria-labelledby="company-settings">
     <h2 id="company-settings">Company settings</h2>
     <dl className={p.settings}>
@@ -23,7 +25,7 @@ export default function BrokerSettings() {
       <div><dt>Agent seats</dt><dd><strong>{company.seat_limit}</strong>{plan}</dd></div>
       <div><dt>Property limit</dt><dd><strong>{company.property_limit}</strong>{plan}</dd></div>
       <div><dt>Brokers</dt><dd>{team.error ? <PortfolioError retry={() => void team.refresh()}>Could not load brokers.</PortfolioError>
-        : !team.data ? <p role="status">Loading brokers…</p> : <ul>{brokers.map(broker => <li key={broker.user_id}>{broker.name}</li>)}</ul>}
+        : !team.data ? <LinesSkeleton label="Loading brokers" rows={1} /> : <ul>{brokers.map(broker => <li key={broker.user_id}>{broker.name}</li>)}</ul>}
         <span className={s.muted}>A company always needs at least one broker</span></dd></div>
     </dl>
     <p className={s.muted}>These values are read-only here. Limits change through Plans &amp; billing.{legacy && ' For older companies set up by Viano, limits change through Viano.'}</p>

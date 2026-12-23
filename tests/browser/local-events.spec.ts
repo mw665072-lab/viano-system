@@ -14,6 +14,7 @@ async function setup(page: Page, status = 'not_searched') {
     expect(req.headers().authorization).toBe('Bearer test-token')
     if (req.method() !== 'GET') state.writes.push({ path, body })
     if (path === '/api/auth/user/me') return send({ id: 'agent', first_name: 'Test', last_name: 'Agent', sms_consent: false })
+    if (path === '/api/brokerages/me') return send({ membership: null })
     if (path === '/api/billing/status') return send({ has_subscription: true, capabilities: {} })
     if (path === '/api/outreach') return send({ month: '2026-12', pending_update_count: 1, property_count: 1, properties: [{ property_id: 'p1', address: '1 Main St', homeowner: 'Jane', pending_count: 1, next_outreach_on: '2026-12-10' }] })
     if (path === '/api/outreach/items/m1' || path === '/api/outreach/items/m1/prepare') {

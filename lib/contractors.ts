@@ -1,5 +1,4 @@
 import { ApiError, apiRequest, type PropertyResponse } from './api'
-import type { CelebrationOverview } from './celebrations'
 
 export interface ContractorTrade {
   key: string
@@ -29,13 +28,13 @@ export interface Contractor {
   agent_feedback: null
 }
 
-export type SearchLocation = { client_id: string; property_id?: string; address?: never }
-  | { address: string; client_id?: never; property_id?: never }
+export type SearchLocation = { property_id: string; address?: never } | { address: string; property_id?: never }
 
 export interface ContractorSearch {
   search_id: string
   location: { street: string; city: string; state: string; zip: string }
-  client: { id: string; full_name: string; first_name: string } | null
+  property_id: string | null
+  client: { full_name: string; first_name: string } | null
   trade: ContractorTrade
   radius_mi: number
   counts: { total: number; free_estimates: number; other: number }
@@ -67,7 +66,7 @@ export function updateEstimates(search: ContractorSearch, update: EstimateUpdate
 
 export interface ContractorShare {
   search_id: string
-  client_id: string | null
+  property_id: string | null
   place_ids: string[]
   message: string
 }
@@ -75,50 +74,17 @@ export interface ContractorShare {
 export const SEARCH_RADIUS = 25
 export const SHORTLIST_LIMIT = 5
 
-export function contractorClients(properties: PropertyResponse[], linked?: CelebrationOverview) {
-  const links = new Map(linked?.properties.map(home => [home.property_id, home.client_id]))
-  const names = new Map(linked?.clients.map(client => [client.client_id, client.name]))
-  const choices = new Map<string, {
-    id: string
-    clientId: string | null
-    name: string
-    homes: PropertyResponse[]
-  }>()
-  for (const home of properties) {
-    if (home.is_draft || (home.status && home.status !== 'active')) continue
-    const clientId = links.get(home.property_id) ?? null
-    const name = home.client_name?.trim() || (clientId ? names.get(clientId)?.trim() : '')
-    if (!name) continue
-    const id = clientId ?? `property:${home.property_id}`
-    const choice = choices.get(id) ?? { id, clientId, name, homes: [] }
-    choice.homes.push(home)
-    choices.set(id, choice)
-  }
-  return Array.from(choices.values()).sort((a, b) => a.name.localeCompare(b.name))
-}
-
-export function contractorPropertyAddress(home: PropertyResponse) {
-  const street = home.address.trim()
-  if (!street) return ''
-  const parts = street.split(',').map(part => part.trim().toLowerCase())
-  const state = home.state?.trim()
-  const city = home.city?.trim()
-  const zip = home.zip_code?.trim()
-  const lastPart = parts.at(-1) ?? ''
-  const statePresent = state && (lastPart.startsWith(state.toLowerCase() + ' ') ||
-    lastPart === state.toLowerCase() || street.toLowerCase().endsWith(` ${state.toLowerCase()} ${zip}`))
-  const cityPresent = city && parts.some(part => part === city.toLowerCase() || part.startsWith(city.toLowerCase() + ' '))
-  if (zip && street.endsWith(zip) && statePresent) return street
-  return [
-    street,
-    city && !cityPresent && city,
-    [state && !statePresent && state, zip && !street.endsWith(zip) && zip].filter(Boolean).join(' '),
-  ].filter(Boolean).join(', ')
+/** Every live property is its own choice, even when two belong to the same person. */
+export function contractorChoices(properties: PropertyResponse[]) {
+  return properties
+    .filter(home => !home.is_draft && (!home.status || home.status === 'active') && home.client_name?.trim())
+    .map(home => ({ id: home.property_id, name: home.client_name!.trim(), address: home.address }))
+    .sort((a, b) => a.name.localeCompare(b.name))
 }
 
 export const contractorAPI = {
   estimates: (search: ContractorSearch) => apiRequest<EstimateUpdate>('/api/contractors/estimates', {
-    method: 'POST', body: JSON.stringify({ search_id: search.search_id, client_id: search.client?.id ?? null }),
+    method: 'POST', body: JSON.stringify({ search_id: search.search_id, property_id: search.property_id }),
   }),
   trades: () => apiRequest<ContractorTrade[]>('/api/contractors/trades'),
   search: (location: SearchLocation, trade: string) => apiRequest<ContractorSearch>('/api/contractors/search', {
@@ -154,8 +120,7 @@ export function contractorErrorCode(error: unknown): string | undefined {
 
 const ERROR_MESSAGES: Record<string, string> = {
   address_not_found: 'Enter a complete street address with city, state, and ZIP code.',
-  client_not_found: 'This client or property could not be found. Choose another client or enter an address.',
-  property_required: 'This client has more than one property. Choose the home to search near.',
+  property_not_found: 'This property could not be found. Choose another client or enter an address.',
   trade_unsupported: 'This service is no longer available. Choose another service.',
   provider_unavailable: 'Contractor search is temporarily unavailable.',
   rate_limited: 'You’ve reached the daily contractor search limit. Try again tomorrow.',

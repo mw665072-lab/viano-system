@@ -45,9 +45,10 @@ import {
   useContractors,
   useDraftEdit,
 } from "./parts"
-import { QueueSkeleton, SentRow } from "./queue-column"
+import { SentRow } from "./queue-column"
 import { SentDetail } from "./side-panels"
 import type { MessagesPageState } from "./use-messages"
+import { MobileCardSkeleton, QueueSkeleton } from "@/components/skeletons/messages"
 
 const KIND_ICONS: Record<string, LucideIcon> = {
   system_alert: Wrench,
@@ -232,7 +233,7 @@ function MobileMessageCard({ item, m }: { item: OutreachMonthItem; m: MessagesPa
   const first = clientFirstName(item.homeowner)
   const twoStep = !!card && isTwoStep(card) && !s.review
   const anniversary = !!card && s.anniversaryYear != null
-  const needsDetail = !!card && (!!s.review || !!card.events || !!card.celebration || card.kind === "insurance")
+  const needsDetail = !!card && (!!s.review || !!card.events || card.kind === "insurance")
   const href = m.itemHref(item.item_id)
 
   const markSent = () => {
@@ -310,24 +311,6 @@ function MobileMessageCard({ item, m }: { item: OutreachMonthItem; m: MessagesPa
         </>
       )}
     </article>
-  )
-}
-
-function MobileCardSkeleton() {
-  return (
-    <div className="space-y-3 rounded-[20px] border border-surface-border bg-surface p-4" aria-busy="true">
-      <div className="flex items-center gap-3.5">
-        <Skeleton className="h-16 w-16 rounded-[14px]" />
-        <div className="flex-1 space-y-2">
-          <Skeleton className="h-4 w-1/2 rounded" />
-          <Skeleton className="h-3.5 w-3/4 rounded" />
-          <Skeleton className="h-3 w-1/3 rounded" />
-        </div>
-      </div>
-      <Skeleton className="h-14 w-full rounded-[12px]" />
-      <Skeleton className="h-24 w-full rounded-[14px]" />
-      <Skeleton className="h-12 w-full rounded-[12px]" />
-    </div>
   )
 }
 

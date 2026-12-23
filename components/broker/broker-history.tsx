@@ -7,6 +7,7 @@ import { brokerageDate } from './broker-copy'
 import { PAGE_SIZE, PortfolioError, PortfolioPager, usePortfolioAgents } from './broker-portfolio-ui'
 import s from './broker-overview.module.css'
 import p from './broker-portfolio.module.css'
+import { BrokerHistorySkeleton } from '@/components/skeletons/broker'
 
 const actions: Record<string, string> = {
   provision: 'created the brokerage',
@@ -61,7 +62,7 @@ export default function BrokerHistory({ bid }: { bid: string }) {
   const request = useKeyedRequest(`${bid}:${offset}`, () => brokerAPI.audit(bid, offset))
   const { data: agents } = usePortfolioAgents(bid)
   if (request.error) return <PortfolioError retry={request.retry}>Could not load brokerage history.</PortfolioError>
-  if (!request.data) return <p role="status">Loading history…</p>
+  if (!request.data) return <BrokerHistorySkeleton />
   return <section className={`${s.card} ${s.section}`} aria-label="Brokerage timeline">
     {!request.data.items.length ? <p className={s.muted}>No history yet.</p> :
       <HistoryTimeline events={request.data.items} names={new Map(agents?.map(agent => [agent.user_id, agent.name]))} />}

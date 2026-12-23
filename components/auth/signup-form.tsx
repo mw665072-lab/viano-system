@@ -104,7 +104,7 @@ export default function SignupForm({ brokerage = false }: { brokerage?: boolean 
   // Check if already logged in
   useEffect(() => {
     if (isAuthenticated()) {
-      router.replace(brokerage ? "/broker/register" : nextPath);
+      router.replace(brokerage ? "/broker" : nextPath);
     }
   }, [router, brokerage, nextPath]);
 
@@ -664,7 +664,7 @@ export default function SignupForm({ brokerage = false }: { brokerage?: boolean 
 
             {/* Step 3: Password */}
             {currentStep === 3 && (
-              <form onSubmit={handleSubmit} className="space-y-2.5">
+              <form method="post" onSubmit={handleSubmit} className="space-y-2.5">
                 <div className="relative">
                   <input
                     id="password"
@@ -795,7 +795,6 @@ export default function SignupForm({ brokerage = false }: { brokerage?: boolean 
                 Login
               </Link>
             </p>
-            {brokerage && <p className="mt-4 text-center text-sm"><Link className="text-primary underline" href="/broker/register">Register a company with an existing Viano account</Link></p>}
           </div>
         </div>
       </div>

@@ -9,6 +9,7 @@ import { actionName, actionResult, BlockerList, PortfolioError } from './broker-
 import { BrokerDialog, StatusBadge } from './broker-ui'
 import s from './broker-overview.module.css'
 import p from './broker-portfolio.module.css'
+import { LinesSkeleton } from '@/components/skeletons/pages'
 
 export function OperationDialog({ bid, action, properties, agents, onClose, onComplete }: {
   bid: string; action: Action; properties: BrokerProperty[]; agents: Agent[]
@@ -91,7 +92,7 @@ export function OperationDialog({ bid, action, properties, agents, onClose, onCo
           </label>
           {chosen && current && !previewError && !confirmationError && <p className={p.success}>Has room for {room} more.</p>}
         </div>}
-        {ready && request.isLoading && <p role="status">Loading preview…</p>}
+        {ready && request.isLoading && <LinesSkeleton label="Loading preview" />}
         {Boolean(previewError) && <PortfolioError retry={refreshPreview}>{brokerageErrorCode(previewError) === 'agent_property_limit_reached'
           ? 'Target agent’s allocation is full' : brokerageError(previewError, 'Could not load the preview.')}</PortfolioError>}
         <table className={`${s.table} ${p.previewTable}`}><thead><tr><th scope="col">Property</th><th scope="col">Current agent</th><th scope="col">Status</th></tr></thead>

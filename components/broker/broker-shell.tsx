@@ -5,6 +5,8 @@ import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { Building2, CreditCard, History, LayoutDashboard, ListTodo, LogOut, Menu, Settings, Users } from 'lucide-react'
+import { BrokerPageSkeleton } from '@/components/skeletons/broker'
+import { Skeleton } from '@/components/ui/skeleton'
 import { ThemeToggle } from '@/common/theme/theme-toggle'
 import { ApiError, clearAuth, isAuthenticated } from '@/lib/api'
 import { brokerAPI, type BrokerageBilling, type Membership, type Operation, type Overview } from '@/lib/brokerages'
@@ -20,7 +22,7 @@ const navigation = [
   ['History', '/broker/history', History], ['Plans & billing', '/broker/plans', CreditCard],
   ['Settings', '/broker/settings', Settings],
 ] as const
-const publicRoutes = ['/broker/login', '/broker/invitation', '/broker/register', '/broker/signup', '/broker/signup/verify']
+const publicRoutes = ['/broker/login', '/broker/invitation', '/broker/signup', '/broker/signup/verify']
 
 async function pendingOperations(bid: string) {
   const pending: Operation[] = []
@@ -72,11 +74,43 @@ function BrokerAccess({ pathname, children }: { pathname: string; children: Reac
     return () => window.removeEventListener('focus', refresh)
   }, [refresh])
 
-  if (denied || signedIn === false) return <main className={s.main} role="status">Opening brokerage login…</main>
+  if (denied || signedIn === false) return <BrokerLoadingFrame pathname={pathname} label="Opening brokerage login…" />
   if (request.error) return <main className={s.main}><div className={s.error} role="alert">Could not check brokerage access. <button className={s.button} onClick={request.retry}>Try again</button></div></main>
   const membership = request.data?.membership
-  if (!membership?.can_manage) return <main className={s.main} role="status">Checking brokerage access…</main>
+  if (!membership?.can_manage) return <BrokerLoadingFrame pathname={pathname} label="Checking brokerage access…" />
   return <BrokerShell key={membership.brokerage_id} membership={membership} pathname={pathname}>{children}</BrokerShell>
+}
+
+function pageFor(pathname: string) {
+  const tab = navigation.find(([, href]) => pathname === href || (href !== '/broker' && pathname.startsWith(`${href}/`)))
+  return { tab, title: pathname.startsWith('/broker/properties/') ? 'Property details' : tab?.[0] ?? 'Brokerage' }
+}
+
+/** The brokerage frame while access is checked: the real menu and title, and the page's own skeleton. */
+function BrokerLoadingFrame({ pathname, label }: { pathname: string; label: string }) {
+  const { tab, title } = pageFor(pathname)
+  return <div className={s.shell} data-loading-frame>
+    <p role="status" className="sr-only">{label}</p>
+    <aside className={s.sidebar}>
+      <Link href="/broker" className={s.logo} aria-label="Viano brokerage overview"><Image src="/Logo.svg" alt="Viano" width={124} height={42} /></Link>
+      <div className={s.company} aria-hidden="true"><span className={s.companyTile} /><div className="flex h-10 flex-1 flex-col justify-center gap-2"><Skeleton className="h-3 w-24 bg-white/10" /><Skeleton className="h-3 w-16 bg-white/10" /></div></div>
+      <nav className={s.nav} aria-label="Brokerage navigation">{navigation.map(([name, href, Icon]) =>
+        <Link key={href} href={href} aria-current={tab?.[1] === href ? 'page' : undefined}><Icon size={18} aria-hidden /><span>{name}</span></Link>)}</nav>
+      <div className={s.sidebarBottom} aria-hidden="true"><div className={s.user}><span className={s.avatar} /><Skeleton className="h-3 w-24 bg-white/10" /></div><p className={s.signOut}><LogOut size={18} aria-hidden /><span>Log out</span></p></div>
+    </aside>
+    <div className={s.mobileBar}>
+      <Link href="/broker" aria-label="Viano brokerage overview"><Image src="/Logo.svg" alt="Viano" width={105} height={36} /></Link>
+      <span className={s.mobileChip}>Brokerage</span>
+      <button className={s.iconButton} type="button" aria-label="Open brokerage navigation" disabled><Menu size={22} aria-hidden /></button>
+    </div>
+    <div className={s.column}>
+      <header className={s.header}>
+        <div className={s.headerTitle}><div className={s.muted}><Skeleton className="inline-block h-3 w-32 align-middle" /></div><h1>{title}</h1></div>
+        <div className={s.headerActions}><ThemeToggle /></div>
+      </header>
+      <main className={s.main}><BrokerPageSkeleton pathname={pathname} /></main>
+    </div>
+  </div>
 }
 
 function BrokerShell({ membership, pathname, children }: { membership: Membership; pathname: string; children: ReactNode }) {
@@ -119,8 +153,7 @@ function BrokerShell({ membership, pathname, children }: { membership: Membershi
   const end = subscription?.current_period_end ? brokerageDate(subscription.current_period_end) : ''
   const name = user ? `${user.first_name ?? ''} ${user.last_name ?? ''}`.trim() : ''
   const role = membership.role === 'broker' ? 'Broker' : 'Agent'
-  const tab = navigation.find(([, href]) => pathname === href || (href !== '/broker' && pathname.startsWith(`${href}/`)))
-  const title = pathname.startsWith('/broker/properties/') ? 'Property details' : tab?.[0] ?? 'Brokerage'
+  const { tab, title } = pageFor(pathname)
   const close = () => setOpenAt('')
 
   function signOut() {

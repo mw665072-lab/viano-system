@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useSyncExternalStore, type ComponentType } from "react"
 import Image from "next/image"
 import Link from "next/link"
 import { Lock, Menu, Plus } from "lucide-react"
@@ -22,21 +22,25 @@ const ADD_PROPERTY_HREF = "/manage-properties/add-properties"
 const ADD_PROPERTY_LABEL = "Add New Property"
 const BILLING_HREF = "/profile#billing"
 
+interface AddPropertyProps { className: string; label: string }
+
+function AddPropertyLink({ className, label }: AddPropertyProps) {
+    return (
+        <Link href={ADD_PROPERTY_HREF} aria-label={ADD_PROPERTY_LABEL} className={className}>
+            <Plus className="h-5 w-5 min-[1152px]:h-4 min-[1152px]:w-4" aria-hidden="true" />
+            <span className={label}>{ADD_PROPERTY_LABEL}</span>
+        </Link>
+    )
+}
+
 /**
  * "Add New Property": a link, or, while the quota carries a billing_lock, a disabled control that
  * opens the reason and a link to billing. The quota is the shared dashboard read (one request).
  */
-function AddPropertyControl({ className, label }: { className: string; label: string }) {
+function AddPropertyControl({ className, label }: AddPropertyProps) {
     const { data: quota } = useUploadQuotaData()
     const lock = quota?.billing_lock ? billingLockBlocker(quota.billing_lock) : null
-    if (!lock) {
-        return (
-            <Link href={ADD_PROPERTY_HREF} aria-label={ADD_PROPERTY_LABEL} className={className}>
-                <Plus className="h-5 w-5 min-[1152px]:h-4 min-[1152px]:w-4" aria-hidden="true" />
-                <span className={label}>{ADD_PROPERTY_LABEL}</span>
-            </Link>
-        )
-    }
+    if (!lock) return <AddPropertyLink className={className} label={label} />
     return (
         <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -75,6 +79,10 @@ export function useUserName() {
     const [storedName] = useState(() => getStoredUserInfo().name ?? "")
     const { data: user, isLoading } = useCurrentUser()
     const fullName = (user ? `${user.first_name ?? ""} ${user.last_name ?? ""}`.trim() : "") || storedName
+    return userNameView(fullName, isLoading)
+}
+
+function userNameView(fullName: string, isLoading: boolean) {
     const parts = fullName.split(" ").filter(Boolean)
     const initials = (parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : fullName.slice(0, 2)).toUpperCase()
     return {
@@ -85,9 +93,23 @@ export function useUserName() {
     }
 }
 
+export type UserNameView = ReturnType<typeof userNameView>
+
+const noSubscription = () => () => {}
+
+/** Only the stored name, without a request: for the frame shown before access is known (safe to prerender). */
+export function useStoredUserName(): UserNameView {
+    return userNameView(useSyncExternalStore(noSubscription, () => getStoredUserInfo().name ?? "", () => ""), true)
+}
+
 /** The one header for every signed-in page: title and breadcrumb from the route config, the same controls on the right. */
-export function PageHeader({ meta, isProfilePage = false, onToggleSidebar }: PageHeaderProps) {
-    const { firstName, fullName, displayName, initials } = useUserName()
+export function PageHeader(props: PageHeaderProps) {
+    return <PageHeaderView {...props} user={useUserName()} AddProperty={AddPropertyControl} />
+}
+
+/** The header itself; it reads nothing, so it can also show while access is still being checked. */
+export function PageHeaderView({ meta, isProfilePage = false, onToggleSidebar, user, AddProperty = AddPropertyLink }: PageHeaderProps & { user: UserNameView; AddProperty?: ComponentType<AddPropertyProps> }) {
+    const { firstName, fullName, displayName, initials } = user
     const title = headerTitle(meta, firstName)
     // Below xl only the avatar shows, so the link is named here rather than by its text.
     const profileLabel = fullName ? `${fullName} – View profile` : "View profile"
@@ -125,7 +147,7 @@ export function PageHeader({ meta, isProfilePage = false, onToggleSidebar }: Pag
                 </>}
                 <div className="flex items-center gap-2.5">
                     {showAddProperty && (
-                        <AddPropertyControl
+                        <AddProperty
                             className="inline-flex items-center justify-center gap-2 h-11 w-11 sm:w-auto sm:px-4 rounded-xl bg-primary text-white font-semibold text-sm hover:opacity-90 transition-opacity"
                             label="hidden sm:inline"
                         />
@@ -198,7 +220,7 @@ export function PageHeader({ meta, isProfilePage = false, onToggleSidebar }: Pag
                 <div className="flex flex-none items-center gap-4">
                     <ThemeToggle variant="light" />
                     {showAddProperty && (
-                        <AddPropertyControl
+                        <AddProperty
                             className="inline-flex h-11 w-11 flex-none items-center justify-center gap-2 rounded-xl bg-primary text-[15px] font-semibold text-white hover:bg-primary-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-header min-[1152px]:w-auto min-[1152px]:px-5"
                             label="hidden min-[1152px]:inline"
                         />

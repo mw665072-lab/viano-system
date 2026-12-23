@@ -13,6 +13,7 @@ import { PortfolioError, propertyPlace, usePortfolioAgents } from './broker-port
 import { StatusBadge } from './broker-ui'
 import s from './broker-overview.module.css'
 import p from './broker-portfolio.module.css'
+import { BrokerPropertySkeleton } from '@/components/skeletons/broker'
 
 function RecordCard({ title, children }: { title: string; children: ReactNode }) {
   return <section className={`${s.card} ${s.section} ${p.recordCard}`}><h2>{title}</h2>{children}</section>
@@ -28,7 +29,7 @@ export default function BrokerPropertyDetail({ bid, propertyId }: { bid: string;
   const [result, setResult] = useState<Operation | null>(null)
   if (request.error) return <PortfolioError retry={request.retry}>Could not load this property record.</PortfolioError>
   const property = request.data
-  if (!property) return <p role="status">Loading property record…</p>
+  if (!property) return <BrokerPropertySkeleton />
   const names = new Map(agents?.map(agent => [agent.user_id, agent.name]))
 
   async function openDocument(id: string) {
@@ -80,8 +81,6 @@ export default function BrokerPropertyDetail({ bid, propertyId }: { bid: string;
           <li key={index}><strong>{item.category.replaceAll('_', ' ')}</strong><span>{[item.work_type.replaceAll('_', ' '), item.installed_year].filter(Boolean).join(' · ')}</span></li>)}</ul> : <p className={s.muted}>No improvements recorded.</p>}
         {property.interests.length ? <ul className={p.interests}>{property.interests.map((item, index) => <li className={`${s.chip} ${s.stored}`} key={index}>{item.label || 'Custom interest'}</li>)}</ul> : <p className={s.muted}>No client interests recorded.</p>}
       </RecordCard>
-      {Boolean(property.celebrations?.length) && <RecordCard title="Celebrations sent"><ul className={p.recordList}>{property.celebrations.map((item, index) =>
-        <li key={index}><strong>{brokerageDate(item.date)}</strong><span>{item.text}</span></li>)}</ul></RecordCard>}
     </div>
     <RecordCard title="Brokerage history for this property">{property.history.length ? <HistoryTimeline events={property.history} names={names} /> : <p className={s.muted}>No brokerage history recorded.</p>}</RecordCard>
     {action && <OperationDialog bid={bid} action={action} agents={agents ?? []} properties={[property]} onClose={() => setAction(null)} onComplete={operation => {

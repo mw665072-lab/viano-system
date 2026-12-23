@@ -34,8 +34,8 @@ async function details(page: Page) {
   await page.getByLabel('Password', { exact: true }).fill('A-long-password-123!')
 }
 async function codes(page: Page, email = true) {
-  await page.getByLabel('SMS code', { exact: true }).fill('123456')
-  if (email) await page.getByLabel('Email code', { exact: true }).fill('654321')
+  await page.getByLabel('SMS code digit 1').fill('123456')
+  if (email) await page.getByLabel('Email code digit 1').fill('654321')
 }
 
 test('brokerage login shares the responsive account navigation and recovery route', async ({ page }, info) => {
@@ -52,6 +52,53 @@ test('brokerage login shares the responsive account navigation and recovery rout
   await expect(page.getByLabel('Email', { exact: true })).toBeFocused()
   await page.getByRole('link', { name: /Forgot/ }).click()
   await expect(page).toHaveURL(/\/forgot-password\?account=broker$/)
+})
+
+for (const [agent, broker] of [['/login', '/broker/login'], ['/sign-up', '/broker/signup'], ['/forgot-password', '/forgot-password?account=broker']]) {
+  test(`${broker} matches ${agent} and shows only the form on narrow screens`, async ({ page }) => {
+    await setup(page)
+    const measured: unknown[] = []
+    for (const path of [agent, broker]) {
+      await page.goto(path)
+      await expect(page.locator('h1')).toBeVisible()
+      for (const width of [390, 768, 1024, 1099, 1100, 1440]) {
+        await page.setViewportSize({ width, height: 900 })
+        if (width < 1100) await expect(page.locator('main > aside')).toBeHidden()
+        else await expect(page.locator('main > aside')).toBeVisible()
+      }
+      const sizes = []
+      for (const width of [390, 820, 1440]) {
+        await page.setViewportSize({ width, height: 900 })
+        sizes.push(await page.evaluate(() => ['h1', 'main > section > div:last-child', 'label[for=email]', '#email', 'button[type=submit]', 'main > aside h2'].map(selector => {
+          const element = document.querySelector(selector)!, style = getComputedStyle(element), box = element.getBoundingClientRect()
+          return { selector, x: box.x, width: selector === 'h1' ? 0 : box.width, font: [style.fontFamily, style.fontSize, style.fontWeight], padding: style.padding, border: style.border, background: style.backgroundColor, color: style.color }
+        })))
+      }
+      measured.push(sizes)
+    }
+    expect(measured[1]).toEqual(measured[0])
+  })
+}
+
+for (const path of ['/login', '/broker/login']) test(`an early click on ${path} never puts credentials in the address`, async ({ page }) => {
+  await setup(page)
+  let body: unknown
+  const addresses: string[] = []
+  page.on('request', request => { if (request.isNavigationRequest()) addresses.push(request.url()) })
+  await page.route('**/api/auth/**/login', async route => { body = route.request().postDataJSON(); await route.fulfill({ status: 401, json: { detail: 'Invalid credentials' } }) })
+  await page.route('**/api/auth/login', async route => { body = route.request().postDataJSON(); await route.fulfill({ status: 401, json: { detail: 'Invalid credentials' } }) })
+  // Hold the page's scripts back, as a slow connection would.
+  await page.route('**/_next/**/*.js*', async route => { await new Promise(resolve => setTimeout(resolve, 1500)); await route.continue().catch(() => {}) })
+  await page.goto(path, { waitUntil: 'commit' })
+  await page.getByLabel('Email', { exact: true }).fill('early@example.com')
+  await page.getByLabel('Password', { exact: true }).fill('EarlySecret1!')
+  await expect(page.locator('form')).toHaveAttribute('method', 'post')
+  await expect(page.locator('button[type=submit]')).toBeDisabled()
+  await page.getByLabel('Password', { exact: true }).press('Enter')
+  await page.locator('button[type=submit]').click({ timeout: 30_000 })
+  await expect(page.getByText('That email or password is wrong.')).toBeVisible()
+  expect(body).toEqual({ email: 'early@example.com', password: 'EarlySecret1!' })
+  expect(addresses.join()).not.toMatch(/password|EarlySecret/)
 })
 
 test('login desktop/mobile, validation, password toggle, and recovery navigation', async ({ page }, info) => {
@@ -92,7 +139,7 @@ for (const persistent of [false, true]) test(`login persistence ${persistent} an
   await page.getByLabel('Password', { exact: true }).fill('secret-password')
   if (persistent) await page.getByLabel('Keep me logged in').check()
   await page.getByRole('button', { name: 'Log in', exact: true }).click()
-  await expect(page).toHaveURL(persistent ? /\/dashboard$/ : /\/profile$/)
+  await page.waitForURL(url => url.pathname === (persistent ? '/dashboard' : '/profile'))
   expect(state.loginCalls).toBe(1)
   const stored = await page.evaluate(() => ({ local: localStorage.getItem('authToken'), session: sessionStorage.getItem('authToken') }))
   expect(stored).toEqual(persistent ? { local: 'agent-token', session: null } : { local: null, session: 'agent-token' })
@@ -117,10 +164,10 @@ test('invited agent signup layouts, field errors, codes, cooldown, and success',
   await page.getByRole('button', { name: 'Create account', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Enter your code' })).toBeVisible()
   expect(state.sends).toEqual([{ phone: '+17275550123' }, { email: 'alex@example.com' }])
-  await expect(page.getByRole('button', { name: /Send a new SMS code in/ })).toBeDisabled()
+  await expect(page.getByRole('button', { name: /Resend SMS code in/ })).toBeDisabled()
   await capture(page, info, 'signup-verify-mobile')
   await page.getByRole('button', { name: 'Verify', exact: true }).click()
-  await expect(page.getByLabel('SMS code')).toBeFocused()
+  await expect(page.getByLabel('SMS code digit 1')).toBeFocused()
   await capture(page, info, 'signup-code-validation-error')
   await codes(page)
   await page.getByRole('button', { name: 'Verify', exact: true }).click()

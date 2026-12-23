@@ -8,6 +8,7 @@ import { brokerageDate, brokerageError, operationLabel } from './broker-copy'
 import { BlockerList, PAGE_SIZE, PortfolioError, PortfolioPager, usePortfolioAgents } from './broker-portfolio-ui'
 import s from './broker-overview.module.css'
 import p from './broker-portfolio.module.css'
+import { BrokerOperationsSkeleton } from '@/components/skeletons/broker'
 
 const states = {
   pending: { label: 'Pending', tone: s.amber },
@@ -54,7 +55,7 @@ export default function BrokerOperations({ bid }: { bid: string }) {
   }
 
   if (request.error) return <PortfolioError retry={request.retry}>Could not load brokerage operations.</PortfolioError>
-  if (!request.data) return <p role="status">Loading operations…</p>
+  if (!request.data) return <BrokerOperationsSkeleton />
   return <section className={`${s.card} ${p.tableCard}`} aria-label="Brokerage operations">
     {error && <PortfolioError>{error}</PortfolioError>}
     {!request.data.items.length ? <p className={p.empty}>No operations yet.</p> : <table className={`${s.table} ${p.operationsTable}`}>

@@ -37,7 +37,6 @@ const errors: Record<string, string> = {
   property_not_ready: 'This property is still processing.',
   property_not_active: 'This property is no longer active.',
   property_not_stored: 'This property is no longer stored.',
-  linked_group_requires_joint_transfer: 'Select all properties linked to the same celebration client.',
   target_billing_blocked: 'The receiving agent needs billing access before this change can proceed.',
 }
 

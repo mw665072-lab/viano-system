@@ -126,7 +126,7 @@ export default function SignupFlow({ verify = false }: { verify?: boolean }) {
     <SignupProgress labels={['Your details', 'Verify', 'First home']} step={verify ? 2 : 1} />
     <header><h1>{verify ? 'Check your phone' : 'Create your account'}</h1><p className={s.subtitle}>{verify ? <>We texted a 6-digit code to <strong>{phone?.formatInternational() || sentTo}</strong>.</> : 'Free for your first 2 homes. No card needed.'}</p>{verify && <Link href="/sign-up" className={`${s.link} ${s.changeNumber}`} aria-disabled={busy} onClick={event => { if (busy) event.preventDefault() }}>Change number</Link>}</header>
     {!verify && <nav className={`${s.tabs} ${s.signupTabs}`} aria-label="Account type"><Link href="/sign-up" aria-current="page">Agent</Link><Link href="/broker/signup">Brokerage</Link></nav>}
-    <form className={s.form} noValidate onSubmit={verify ? event => { event.preventDefault(); void verifyCode(digits.join('')) } : continueSignup}>
+    <form method="post" className={s.form} noValidate onSubmit={verify ? event => { event.preventDefault(); void verifyCode(digits.join('')) } : continueSignup}>
       {verify ? <>
         <CodeBoxes id="agent-code" label="Text message code" digits={digits} disabled={busy} errorId={error ? 'signup-error' : undefined} onChange={next => {
           setDigits(next)
