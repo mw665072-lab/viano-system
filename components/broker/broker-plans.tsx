@@ -8,7 +8,7 @@ import { BROKER_STEPS } from '@/components/auth/broker-signup-state'
 import { brokerageDate, brokerageError, brokerageErrorCode } from './broker-copy'
 import { PortfolioError } from './broker-portfolio-ui'
 import { useBrokerWorkspace } from './broker-shell'
-import { BrokerDialog } from './broker-ui'
+import { BrokerDialog, LimitRow } from './broker-ui'
 import s from './broker-overview.module.css'
 import p from './broker-billing.module.css'
 import { BrokerPlansSkeleton } from '@/components/skeletons/broker'
@@ -16,14 +16,6 @@ import { BrokerPlansSkeleton } from '@/components/skeletons/broker'
 const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 })
 const cost = (cents: number) => currency.format(cents / 100)
 type Confirmation = { plan: BrokeragePlan; revision: number } | { plan: null; revision: number }
-
-function Usage({ label, used, limit }: { label: string; used: number; limit: number }) {
-  return <div className={p.usage}><p>{label} <strong>{used}</strong> of <strong>{limit}</strong></p>
-    <div className={s.progress} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuenow={used} aria-valuemax={Math.max(1, used, limit)} aria-valuetext={`${used} of ${limit}`}>
-      <span style={{ width: `${limit > 0 ? Math.min(100, 100 * used / limit) : 0}%` }} />
-    </div>
-  </div>
-}
 
 export default function BrokerPlans({ bid, onboarding = false, checkoutResult }: { bid: string; onboarding?: boolean; checkoutResult?: string }) {
   const { billingRequest, overviewRequest } = useBrokerWorkspace()
@@ -231,12 +223,16 @@ export default function BrokerPlans({ bid, onboarding = false, checkoutResult }:
           </span></div>
         {end && <p className={s.muted}>{stripePlan && sub.active && !sub.cancel_at_period_end ? 'Renews' : 'Ends'} {end}{sub.mode === 'test' && " · test plans don't renew"}</p>}
       </> : <p className={s.muted}>No plan yet</p>}
-      {overview && <div className={p.usageGrid}><Usage label="Seats" used={reserved} limit={overview.seat_limit} /><Usage label="Properties" used={allocated} limit={overview.property_limit} /></div>}
+      {overview && <div className={p.usageGrid}><LimitRow label="Seats" used={reserved} limit={overview.seat_limit} />
+        <LimitRow label="Active properties" used={overview.active_properties + overview.pending_properties} limit={overview.property_limit} />
+        <LimitRow label="Allocated to agents" used={allocated} limit={overview.property_limit} /></div>}
+      {overview && <p className={s.muted}>{overview.billing_policy === 'brokerage_funded' ? 'Your brokerage pays for every agent seat. ' : 'Each agent pays for their own Viano plan. '}Stored properties do not count toward the property limit.</p>}
       {scheduled && <p role="status">Changes to {scheduled.name} on {brokerageDate(scheduled.effective_at)}.</p>}
       {data.stripe_portal && <button className={s.button} type="button" disabled={busy} onClick={() => void openStripe()}>Manage billing</button>}
       {stripeError && <PortfolioError>{stripeError}</PortfolioError>}
       {sub?.mode === 'test' && sub.active && !sub.cancel_at_period_end && <button className={p.cancel} disabled={busy} onClick={() => { setActionError(''); setConfirm({ plan: null, revision: sub.revision }) }}>Cancel at period end</button>}
     </section>
+    <section className={p.plansHeading}><h2>Plans</h2><p className={s.muted}>Upgrades start right away. A move to a smaller plan starts at your next renewal.</p></section>
     <section className={p.catalog} aria-label="Available plans">{plans.map(plan => {
       const selected = Boolean(sub?.active && plan.slug === current)
       const canUpgrade = Boolean(plan.stripe_checkout && stripePlan && sub.active && !sub.cancel_at_period_end && !scheduled
@@ -267,7 +263,8 @@ export default function BrokerPlans({ bid, onboarding = false, checkoutResult }:
       </article>
     })}</section>
     <section className={`${s.card} ${p.card}`} aria-labelledby="broker-quote">
-      <h2 id="broker-quote">Custom quote</h2>
+      <h2 id="broker-quote">Need more room?</h2>
+      <p className={s.muted}>Tell us what your brokerage needs. A request does not change your plan.</p>
       {openQuote && <p className={p.notice}>One request can be open at a time.</p>}
       <form onSubmit={submitQuote}><fieldset disabled={busy || openQuote} className={p.quote}>
         <label>Agent seats<input className={s.input} type="number" min={1} max={100000} required value={seats} onChange={e => setSeats(e.target.value)} /></label>

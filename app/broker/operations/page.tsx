@@ -1,2 +1,4 @@
-import BrokerDashboard from '@/components/broker/broker-dashboard'
-export default function Page() { return <BrokerDashboard section='operations' /> }
+import { redirect } from 'next/navigation'
+
+/** Pending changes and history now share the Activity page. */
+export default function Page() { redirect('/broker/activity') }

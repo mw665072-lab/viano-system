@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-28 - Broker portal redesign (Phase 4 scope)
+
+Branch: `feat/broker-portal-redesign`. Needs the backend branch of the same name; deploy the backend first.
+
+- New menu and page headings. The dashboard shows seats, active and stored properties, clients, touchpoints due and overdue, clients to check in with, the agent roster and plan limits.
+- New read-only pages: an agent's desk (`/broker/agents/[id]`) and the team's touchpoints (`/broker/touchpoints`). Neither shows message text or a way to send.
+- New remove-and-reassign page (`/broker/agents/[id]/reassign`): choose clients by hand, pick an agent who has room, review what will happen, then remove the agent once no active clients remain.
+- Agents page has search, client and touchpoint counts, and the invite form in a dialog. Clients page adds last contact and, for stored clients, when and why.
+- `/broker/activity` combines pending changes and history. `/broker/operations` and `/broker/history` redirect to it.
+- Stored clients offer Reactivate only, because reassigning a stored property also makes it active.
+- Fixed brokerage dates showing the day before in time zones ahead of UTC.
+- Not included, by scope: insights, AI recommendations, nudges, resale, equity, book value, Listing Watch, Shield, export and undo.
+
 ## 2026-12-02 - Nearby event suggestions for scheduled reconnects
 
 - Added an event panel to existing relationship check-in cards: choose 10/25/50 miles, search around the scheduled reconnect, review linked sources, confirm relevance and add an event to the draft.

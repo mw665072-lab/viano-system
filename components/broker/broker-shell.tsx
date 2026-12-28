@@ -4,7 +4,7 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
-import { Building2, CreditCard, History, LayoutDashboard, ListTodo, LogOut, Menu, Settings, Users } from 'lucide-react'
+import { Activity, CalendarDays, CreditCard, House, LogOut, Menu, SlidersHorizontal, UserRound, Users } from 'lucide-react'
 import { BrokerPageSkeleton } from '@/components/skeletons/broker'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ThemeToggle } from '@/common/theme/theme-toggle'
@@ -13,15 +13,25 @@ import { brokerAPI, type BrokerageBilling, type Membership, type Operation, type
 import { useCurrentUser } from '@/lib/current-user'
 import { useKeyedRequest, type KeyedRequest } from '@/lib/use-keyed-request'
 import { brokerageDate, brokerageInitials } from './broker-copy'
-import { BrokerDialog } from './broker-ui'
+import { BrokerDialog, PageHeading, ReadOnlyBadge } from './broker-ui'
 import s from './broker-overview.module.css'
 
 const navigation = [
-  ['Overview', '/broker', LayoutDashboard], ['Agents', '/broker/agents', Users],
-  ['Properties', '/broker/properties', Building2], ['Operations', '/broker/operations', ListTodo],
-  ['History', '/broker/history', History], ['Plans & billing', '/broker/plans', CreditCard],
-  ['Settings', '/broker/settings', Settings],
+  ['Brokerage Dashboard', '/broker', House], ['Agents', '/broker/agents', Users],
+  ['Clients', '/broker/properties', UserRound], ['Touchpoints', '/broker/touchpoints', CalendarDays],
+  ['Activity', '/broker/activity', Activity], ['Billing & Plans', '/broker/plans', CreditCard],
+  ['Settings', '/broker/settings', SlidersHorizontal],
 ] as const
+const headings: Record<string, [title: string, subtitle: string]> = {
+  '/broker': ['Team overview', 'Your agents, their clients and what is due this month.'],
+  '/broker/agents': ['Agents', 'Search an agent, set their property allocation, or move their clients.'],
+  '/broker/properties': ['Clients', 'Every property your agents have added to the brokerage.'],
+  '/broker/touchpoints': ['Touchpoints', 'What your agents have due. Only the assigned agent can send a message.'],
+  '/broker/activity': ['Activity', 'Changes still in progress, and a record of what your team has done.'],
+  '/broker/plans': ['Billing & Plans', 'Your plan, what it covers and how to change it.'],
+  '/broker/settings': ['Settings', 'Your brokerage details and limits.'],
+}
+const readOnlyPages = ['/broker/properties', '/broker/touchpoints']
 const publicRoutes = ['/broker/login', '/broker/invitation', '/broker/signup', '/broker/signup/verify']
 
 async function pendingOperations(bid: string) {
@@ -83,17 +93,19 @@ function BrokerAccess({ pathname, children }: { pathname: string; children: Reac
 
 function pageFor(pathname: string) {
   const tab = navigation.find(([, href]) => pathname === href || (href !== '/broker' && pathname.startsWith(`${href}/`)))
-  return { tab, title: pathname.startsWith('/broker/properties/') ? 'Property details' : tab?.[0] ?? 'Brokerage' }
+  // Record pages (an agent, a home) draw their own heading once they know its name.
+  const [title, subtitle] = headings[pathname] ?? []
+  return { tab, title, subtitle }
 }
 
 /** The brokerage frame while access is checked: the real menu and title, and the page's own skeleton. */
 function BrokerLoadingFrame({ pathname, label }: { pathname: string; label: string }) {
-  const { tab, title } = pageFor(pathname)
+  const { tab, title, subtitle } = pageFor(pathname)
   return <div className={s.shell} data-loading-frame>
     <p role="status" className="sr-only">{label}</p>
     <aside className={s.sidebar}>
       <Link href="/broker" className={s.logo} aria-label="Viano brokerage overview"><Image src="/Logo.svg" alt="Viano" width={124} height={42} /></Link>
-      <div className={s.company} aria-hidden="true"><span className={s.companyTile} /><div className="flex h-10 flex-1 flex-col justify-center gap-2"><Skeleton className="h-3 w-24 bg-white/10" /><Skeleton className="h-3 w-16 bg-white/10" /></div></div>
+      <p className={s.portal}>BROKER PORTAL</p>
       <nav className={s.nav} aria-label="Brokerage navigation">{navigation.map(([name, href, Icon]) =>
         <Link key={href} href={href} aria-current={tab?.[1] === href ? 'page' : undefined}><Icon size={18} aria-hidden /><span>{name}</span></Link>)}</nav>
       <div className={s.sidebarBottom} aria-hidden="true"><div className={s.user}><span className={s.avatar} /><Skeleton className="h-3 w-24 bg-white/10" /></div><p className={s.signOut}><LogOut size={18} aria-hidden /><span>Log out</span></p></div>
@@ -104,11 +116,7 @@ function BrokerLoadingFrame({ pathname, label }: { pathname: string; label: stri
       <button className={s.iconButton} type="button" aria-label="Open brokerage navigation" disabled><Menu size={22} aria-hidden /></button>
     </div>
     <div className={s.column}>
-      <header className={s.header}>
-        <div className={s.headerTitle}><div className={s.muted}><Skeleton className="inline-block h-3 w-32 align-middle" /></div><h1>{title}</h1></div>
-        <div className={s.headerActions}><ThemeToggle /></div>
-      </header>
-      <main className={s.main}><BrokerPageSkeleton pathname={pathname} /></main>
+      <main className={s.main}>{title && <PageHeading title={title} subtitle={subtitle} />}<BrokerPageSkeleton pathname={pathname} /></main>
     </div>
   </div>
 }
@@ -121,8 +129,9 @@ function BrokerShell({ membership, pathname, children }: { membership: Membershi
   const overviewRequest = useKeyedRequest(invite || ['/broker/plans', '/broker/settings'].includes(pathname) ? bid : null, async () => {
     const overview = await brokerAPI.overview(bid)
     const counts = [overview.seats_reserved, overview.seat_limit, overview.allocated_properties, overview.property_limit,
-      overview.active_properties, overview.pending_properties, overview.stored_properties]
-    if (counts.some(value => !Number.isFinite(value) || value < 0)) throw new Error('Invalid brokerage counts')
+      overview.active_properties, overview.pending_properties, overview.stored_properties,
+      overview.clients, overview.active_agents, overview.pending_invitations, overview.due_count, overview.overdue_count]
+    if (counts.some(value => !Number.isFinite(value) || value < 0) || !Array.isArray(overview.check_ins)) throw new Error('Invalid brokerage counts')
     return overview
   })
   const operationsRequest = useKeyedRequest(bid, () => pendingOperations(bid))
@@ -153,7 +162,7 @@ function BrokerShell({ membership, pathname, children }: { membership: Membershi
   const end = subscription?.current_period_end ? brokerageDate(subscription.current_period_end) : ''
   const name = user ? `${user.first_name ?? ''} ${user.last_name ?? ''}`.trim() : ''
   const role = membership.role === 'broker' ? 'Broker' : 'Agent'
-  const { tab, title } = pageFor(pathname)
+  const { tab, title, subtitle } = pageFor(pathname)
   const close = () => setOpenAt('')
 
   function signOut() {
@@ -163,32 +172,29 @@ function BrokerShell({ membership, pathname, children }: { membership: Membershi
 
   function sidebarContent() {
     return <>
-      <div className={s.company}><span className={s.companyTile}>{brokerageInitials(membership.name)}</span>
-        <div className={s.sidebarText}><strong title={membership.name}>{membership.name}</strong><small>Brokerage · {role}</small></div>
-      </div>
       <nav className={s.nav} aria-label="Brokerage navigation">
         {navigation.map(([label, href, Icon]) => <Link key={href} href={href} aria-current={tab?.[1] === href ? 'page' : undefined} onClick={close}>
           <Icon size={18} aria-hidden /><span>{label}</span>
-          {href === '/broker/operations' && pending.length > 0 && <span className={s.badge} aria-label={`${pending.length} pending operations`}>{pending.length}</span>}
+          {href === '/broker/activity' && pending.length > 0 && <span className={s.badge} aria-label={`${pending.length} pending operations`}>{pending.length}</span>}
         </Link>)}
       </nav>
       <div className={s.sidebarBottom}>
-        {billing && <div className={s.testBox}>
+        {billing && (!active || testPlan) && <div className={s.testBox}>
           {active ? <>{testPlan && <strong>Test plan — no payment</strong>}<p>{plan?.name ?? subscription?.plan ?? 'Brokerage plan'}</p>{end && <p>Ends {end}</p>}</>
             : <><strong>No plan yet</strong><p><Link href="/broker/plans" className="underline" onClick={close}>Choose plan</Link></p></>}
         </div>}
         <div className={s.user}><span className={s.avatar}>{name ? brokerageInitials(name) : <Users size={16} aria-hidden />}</span>
-          <div className={s.sidebarText}><strong>{name || role}</strong><small>{role}</small></div></div>
-        <button className={s.signOut} type="button" onClick={signOut}>
+          <div className={s.sidebarText}><strong>{name || role}</strong><small title={membership.name}>{membership.name}</small></div></div>
+        <div className={s.signOutRow}><button className={s.signOut} type="button" onClick={signOut}>
           <LogOut size={18} aria-hidden /><span>Log out</span>
-        </button>
+        </button><ThemeToggle variant="dark" /></div>
       </div>
     </>
   }
 
   return <Context.Provider value={{ membership, billing, billingRequest, overviewRequest, canInvite, pending }}>
     <div className={s.shell}>
-      <aside className={s.sidebar}><Link href="/broker" className={s.logo} aria-label="Viano brokerage overview"><Image src="/Logo.svg" alt="Viano" width={124} height={42} /></Link>{sidebarContent()}</aside>
+      <aside className={s.sidebar}><Link href="/broker" className={s.logo} aria-label="Viano brokerage overview"><Image src="/Logo.svg" alt="Viano" width={124} height={42} /></Link><p className={s.portal}>BROKER PORTAL</p>{sidebarContent()}</aside>
       <div className={s.mobileBar}>
         <Link href="/broker" aria-label="Viano brokerage overview"><Image src="/Logo.svg" alt="Viano" width={105} height={36} /></Link>
         <span className={s.mobileChip}>Brokerage</span>
@@ -196,20 +202,14 @@ function BrokerShell({ membership, pathname, children }: { membership: Membershi
       </div>
       {openAt === pathname && <BrokerDialog navigation title="Brokerage navigation" onClose={close}>{sidebarContent()}</BrokerDialog>}
       <div className={s.column}>
-        <header className={s.header}>
-          <div className={s.headerTitle}><p className={s.muted}>{membership.name}{pathname !== '/broker' ? ' / Brokerage' : ''}</p><h1>{title}</h1></div>
-          <div className={s.headerActions}>
+        <main className={s.main}>
+          {title && <PageHeading title={title} subtitle={subtitle}>
             {testPlan && <span className={`${s.chip} ${s.amber}`}>Test plan — no payment</span>}
-            <ThemeToggle />
-            {invite && (canInvite ? <Link href="/broker/agents#invite" className={`${s.button} ${s.primary}`}
-              onClick={event => {
-                if (pathname !== '/broker/agents') return
-                event.preventDefault()
-                document.getElementById('invite')?.focus()
-              }}>Invite agent</Link> : <span title="Choose a plan first"><button className={`${s.button} ${s.primary}`} disabled aria-label="Invite agent" aria-describedby="broker-invite-disabled">Invite agent</button><span id="broker-invite-disabled" className="sr-only">Choose a plan first</span></span>)}
-          </div>
-        </header>
-        <main className={s.main}>{children}</main>
+            {readOnlyPages.includes(pathname) && <ReadOnlyBadge />}
+            {invite && (canInvite ? <Link href="/broker/agents?invite=1" className={`${s.button} ${s.primary}`}>Invite agent</Link> : <span title="Choose a plan first"><button className={`${s.button} ${s.primary}`} disabled aria-label="Invite agent" aria-describedby="broker-invite-disabled">Invite agent</button><span id="broker-invite-disabled" className="sr-only">Choose a plan first</span></span>)}
+          </PageHeading>}
+          {children}
+        </main>
       </div>
     </div>
   </Context.Provider>

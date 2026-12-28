@@ -38,7 +38,7 @@ async function setup(page: Page, authenticated = false, agent = false) {
     if (path === '/api/property/my-properties/stored-home/systems' || path === '/api/documents/property/stored-home' || path === '/api/process/my-processes') return send([])
     if (path === '/api/billing/portal') return send({ portal_url: 'https://billing.example.com' })
     if (path === '/api/brokerages/me') return send({ membership: state.member ? { brokerage_id: 'firm', name: 'QA Realty', role: agent ? 'agent' : 'broker', broker_name: agent ? 'Sam Rivera' : undefined, can_manage: !agent, agent_seat: agent, property_limit: 10 } : null })
-    if (path === '/api/brokerages/firm/overview') return send({ name: 'QA Realty', seat_limit: 10, seats_reserved: 1, property_limit: 150, allocated_properties: state.smallPlan ? 38 : state.active ? 21 : 0, active_properties: state.active ? 18 : 0, stored_properties: state.active ? 3 : 0, pending_properties: state.active ? 1 : 0, billing_policy: 'brokerage_funded' })
+    if (path === '/api/brokerages/firm/overview') return send({ name: 'QA Realty', seat_limit: 10, seats_reserved: 1, property_limit: 150, allocated_properties: state.smallPlan ? 38 : state.active ? 21 : 0, active_properties: state.active ? 18 : 0, stored_properties: state.active ? 3 : 0, pending_properties: state.active ? 1 : 0, billing_policy: 'brokerage_funded', clients: 9, active_agents: 1, pending_invitations: 0, due_count: 2, overdue_count: 1, check_ins: [] })
     if (path === '/api/brokerages/firm/billing') return send({ test_mode: state.testMode, plans: [
       { slug: 'starter', name: 'Starter', monthly_price_cents: 9900, seats: 3, properties: 30 },
       { slug: 'growth', name: 'Growth', monthly_price_cents: 24900, seats: 10, properties: 150 },
@@ -56,8 +56,8 @@ async function setup(page: Page, authenticated = false, agent = false) {
     if (path === '/api/brokerages/firm/billing/quote') { state.quote = true; return send({ request_id: 'quote1', status: 'requested' }) }
     if (path === '/api/brokerages/firm/operations') return send({ items: state.active ? [{ operation_id: 'op', action: 'reassign', state: 'pending', property_ids: ['home'], target_user_id: 'u', blockers: [{ code: 'delivery_cleanup_pending', count: 2 }] }] : [] })
     if (path === '/api/brokerages/firm/agents') return send({ items: [
-      { user_id: 'u', name: 'Test Owner', email: 'owner@example.com', role: 'broker', active: true, agent_seat: false, revision: 1, property_limit: 0, active_properties: 0, pending_properties: 0, stored_properties: 0 },
-      { user_id: 'agent', name: 'Jamie Rivera', email: 'jamie@example.com', role: 'agent', active: true, agent_seat: true, revision: state.agentRevision, property_limit: state.allocation, active_properties: 4, pending_properties: 1, stored_properties: 2 }],
+      { user_id: 'u', name: 'Test Owner', email: 'owner@example.com', role: 'broker', active: true, agent_seat: false, revision: 1, property_limit: 0, active_properties: 0, pending_properties: 0, stored_properties: 0, clients: 0, due_count: 0, overdue_count: 0, last_contact_on: null },
+      { user_id: 'agent', name: 'Jamie Rivera', email: 'jamie@example.com', role: 'agent', active: true, agent_seat: true, revision: state.agentRevision, property_limit: state.allocation, active_properties: 4, pending_properties: 1, stored_properties: 2, clients: 5, due_count: 2, overdue_count: 1, last_contact_on: '2026-12-01' }],
       invitations: [{ invitation_id: 'existing', email: 'new@example.com', expires_at: '2027-01-01', property_limit: 8 }] })
     if (path === '/api/brokerages/firm/invitations') return send({ token: 'sample-invite-token-123456', expires_at: '2027-01-01' })
     if (path === '/api/brokerages/firm/properties/home') return send({ property_id: 'home', name: 'Bayview Cottage', user_id: 'agent', status: 'broker_hold' })
@@ -67,6 +67,7 @@ async function setup(page: Page, authenticated = false, agent = false) {
       state.allocation = Number(body.property_limit)
       return send({ revision: ++state.agentRevision })
     }
+    if (path === '/api/brokerages/firm/agents/agent') return send({ user_id: 'agent', name: 'Jamie Rivera', email: 'jamie@example.com', role: 'agent', active: true, agent_seat: true, revision: 1, property_limit: 10, active_properties: 4, pending_properties: 1, stored_properties: 2, clients: 5, due_count: 2, overdue_count: 1, last_contact_on: null })
     if (path === '/api/brokerages/firm/agents/agent/removal-preview') return send({ user_id: 'agent', revision: 1, total_properties: 2, can_remove: false, pending_target_operations: [], properties: [
       { property_id: 'home', name: 'Bayview Cottage', status: 'active' },
       { property_id: 'home2', name: 'Palm House', status: 'stored' }] })
@@ -366,31 +367,28 @@ for (const width of [1440, 390]) test(`brokerage redesign screenshots at ${width
     await page.getByRole('button', { name: 'Open brokerage navigation' }).click()
     const menu = page.getByRole('dialog', { name: 'Brokerage navigation' })
     await expect(menu).toBeVisible()
-    await expect(menu.getByRole('link', { name: /Operations/ })).toBeVisible()
+    await expect(menu.getByRole('link', { name: /Activity/ })).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(menu).toHaveCount(0)
   }
 
   await page.getByRole('link', { name: 'Invite agent', exact: true }).first().click()
-  await expect(page.locator('#invite')).toBeFocused()
-  await expect(page.getByRole('heading', { name: 'Team', exact: true })).toBeVisible()
+  const invite = page.getByRole('dialog', { name: 'Invite an agent' }).getByLabel('Email')
+  await expect(invite).toBeFocused({ timeout: 20_000 })
   await expect(page.getByText('Last broker')).toBeVisible()
   await screen('agents')
-  await page.locator('#invite').fill('new.agent@example.com')
+  await invite.fill('new.agent@example.com')
   await page.getByRole('button', { name: 'Create invite' }).click()
   const created = page.getByRole('dialog', { name: 'Invite created' })
   await expect(created.getByLabel('Invitation link')).toHaveValue(/\?token=sample-invite-token/)
   await screen('invite-created', false)
   await created.getByRole('button', { name: 'Done' }).click()
 
-  await page.getByRole('row').filter({ hasText: 'Jamie Rivera' }).getByRole('button', { name: 'Remove' }).click()
-  const removal = page.getByRole('dialog', { name: 'Remove Jamie Rivera?' })
-  await expect(removal.getByText('Palm House')).toBeVisible()
-  await expect(removal.getByRole('button', { name: 'Remove', exact: true })).toBeDisabled()
-  await screen('remove-blocked', false)
-  await removal.getByRole('link', { name: 'Review properties' }).click()
-  await expect(page).toHaveURL(/\/broker\/properties\?agent=agent$/, { timeout: 20_000 })
-  await expect(page.getByLabel('Assigned agent')).toHaveValue('agent')
+  // An agent with live homes can't be removed: the button waits on their reassign page.
+  await page.getByRole('link', { name: 'Remove and reassign Jamie Rivera' }).click()
+  await expect(page).toHaveURL(/\/broker\/agents\/agent\/reassign$/, { timeout: 20_000 })
+  await expect(page.getByRole('button', { name: 'Remove from team' })).toBeDisabled({ timeout: 20_000 })
+  await screen('remove-blocked')
 
   await page.goto('/broker/invitation?token=sample-invite-token-123456')
   await expect(page.getByRole('button', { name: 'Accept and join' })).toBeVisible({ timeout: 20_000 })
@@ -447,7 +445,7 @@ for (const width of [1440, 390]) {
     await expect(page.getByText('Cancels Jan 1, 2027')).toBeVisible()
     expect(state.writes.find(write => write.path.endsWith('/cancel'))?.body).toEqual({ expected_revision: 1 })
     await page.goto('/broker/settings')
-    await expect(page.getByText('A company always needs at least one broker')).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByText('At least one is required')).toBeVisible({ timeout: 20_000 })
     await expect(page.getByText('Test Owner', { exact: true }).last()).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await shot('settings')

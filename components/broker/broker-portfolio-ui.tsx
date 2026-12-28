@@ -1,5 +1,8 @@
 'use client'
 
+import { useEffect, useState } from 'react'
+import { useSearchParams } from 'next/navigation'
+import { Search } from 'lucide-react'
 import { brokerAPI, type Agent, type BrokerProperty } from '@/lib/brokerages'
 import { useSharedRequest } from '@/lib/shared-request'
 import { blockerLabel } from './broker-copy'
@@ -8,8 +11,8 @@ import p from './broker-portfolio.module.css'
 
 export const PAGE_SIZE = 50
 export const SELECTION_LIMIT = 100
-export const actionName = { store: 'Store', activate: 'Activate', reassign: 'Reassign' }
-export const actionResult = { store: 'stored', activate: 'activated', reassign: 'reassigned' }
+export const actionName = { store: 'Store', activate: 'Reactivate', reassign: 'Reassign' }
+export const actionResult = { store: 'stored', activate: 'reactivated', reassign: 'reassigned' }
 export const isPendingProperty = (status: string) => ['broker_hold', 'pending_change', 'pending'].includes(status)
 
 export function usePortfolioAgents(bid: string) {
@@ -21,6 +24,48 @@ export function usePortfolioAgents(bid: string) {
       if (items.length < PAGE_SIZE) return agents
     }
   }, { maxAge: 10_000 })
+}
+
+/** Change the page's query string; the page reads its filters back from the URL. */
+export function setFilter(changes: Record<string, string>, replace = false) {
+  const url = new URL(window.location.href)
+  Object.entries(changes).forEach(([key, value]) => {
+    if (value) url.searchParams.set(key, value)
+    else url.searchParams.delete(key)
+  })
+  const next = url.pathname + url.search
+  if (next === window.location.pathname + window.location.search) return
+  if (replace) window.history.replaceState(null, '', next)
+  else window.history.pushState(null, '', next)
+}
+
+export function pageOffset(value: string | null) {
+  const page = Number(value)
+  return Number.isSafeInteger(page) && page > 1 && page <= 1_000_000 ? (page - 1) * PAGE_SIZE : 0
+}
+
+/** A search box that writes `?q=` after a short pause and follows back/forward. */
+export function SearchBox({ label }: { label: string }) {
+  const search = (useSearchParams().get('q') ?? '').slice(0, 200)
+  const [draft, setDraft] = useState({ from: search, value: search })
+  const next = draft.from === search ? draft.value : search
+  useEffect(() => {
+    if (next.trim() === search) return
+    const timer = window.setTimeout(() => setFilter({ q: next.trim(), page: '' }, true), 250)
+    return () => window.clearTimeout(timer)
+  }, [next, search])
+  return <label className={p.search}><Search size={18} aria-hidden /><input aria-label={label} placeholder={label} type="search" maxLength={200}
+    value={next} onChange={event => setDraft({ from: search, value: event.target.value })} /></label>
+}
+
+export function AgentFilter({ value, agents }: { value: string; agents?: Agent[] }) {
+  const people = agents?.filter(person => person.agent_seat || person.active_properties + person.stored_properties > 0) ?? []
+  return <label className={p.agentFilter}><span>Agent</span><select aria-label="Assigned agent" value={value}
+    onChange={event => setFilter({ agent: event.target.value, page: '' })}>
+    <option value="">All agents</option>
+    {value && !people.some(person => person.user_id === value) && <option value={value}>Selected agent</option>}
+    {people.map(person => <option value={person.user_id} key={person.user_id}>{person.name}</option>)}
+  </select></label>
 }
 
 export function propertyPlace(property: BrokerProperty) {

@@ -1,15 +1,10 @@
 'use client'
 
-import { useState } from 'react'
-import { brokerAPI, type AuditEvent } from '@/lib/brokerages'
-import { useKeyedRequest } from '@/lib/use-keyed-request'
+import { type AuditEvent } from '@/lib/brokerages'
 import { brokerageDate } from './broker-copy'
-import { PAGE_SIZE, PortfolioError, PortfolioPager, usePortfolioAgents } from './broker-portfolio-ui'
-import s from './broker-overview.module.css'
 import p from './broker-portfolio.module.css'
-import { BrokerHistorySkeleton } from '@/components/skeletons/broker'
 
-const actions: Record<string, string> = {
+export const historyActions: Record<string, string> = {
   provision: 'created the brokerage',
   invite: 'created an agent invitation',
   revoke_invitation: 'revoked an invitation',
@@ -19,7 +14,7 @@ const actions: Record<string, string> = {
   enroll: 'enrolled a property',
   operation_requested: 'requested a property change',
   store: 'stored a property',
-  activate: 'activated a property',
+  activate: 'reactivated a property',
   reassign: 'reassigned a property',
   stored_custody: 'transferred custody of a stored property',
   remove_member: 'removed a team member',
@@ -31,7 +26,7 @@ const actions: Record<string, string> = {
 const reported = new Set<string>()
 
 function HistoryRow({ entry, names }: { entry: AuditEvent; names: ReadonlyMap<string, string> }) {
-  const action = actions[entry.action]
+  const action = historyActions[entry.action]
   const actor = names.get(entry.actor_id)
   const date = entry.created_at ?? entry.date
   const reason = entry.details?.reason
@@ -55,17 +50,4 @@ function HistoryRow({ entry, names }: { entry: AuditEvent; names: ReadonlyMap<st
 
 export function HistoryTimeline({ events, names }: { events: AuditEvent[]; names: ReadonlyMap<string, string> }) {
   return <ol className={p.timeline}>{events.map((entry, index) => <HistoryRow key={entry.event_id ?? index} entry={entry} names={names} />)}</ol>
-}
-
-export default function BrokerHistory({ bid }: { bid: string }) {
-  const [offset, setOffset] = useState(0)
-  const request = useKeyedRequest(`${bid}:${offset}`, () => brokerAPI.audit(bid, offset))
-  const { data: agents } = usePortfolioAgents(bid)
-  if (request.error) return <PortfolioError retry={request.retry}>Could not load brokerage history.</PortfolioError>
-  if (!request.data) return <BrokerHistorySkeleton />
-  return <section className={`${s.card} ${s.section}`} aria-label="Brokerage timeline">
-    {!request.data.items.length ? <p className={s.muted}>No history yet.</p> :
-      <HistoryTimeline events={request.data.items} names={new Map(agents?.map(agent => [agent.user_id, agent.name]))} />}
-    <PortfolioPager offset={offset} hasNext={request.data.items.length === PAGE_SIZE} onChange={setOffset} labels={['Newer', 'Older']} />
-  </section>
 }
