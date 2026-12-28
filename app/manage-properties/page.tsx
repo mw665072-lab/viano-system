@@ -7,11 +7,12 @@ import { PropertiesWorkspace } from '@/components/manage-properties/workspace';
 import { getBrokerContext } from '@/lib/brokerages';
 import { fetchUserProcesses, fetchUserProperties } from '@/lib/dashboard-data';
 import { PropertyDetailPanel } from '@/components/manage-properties/detail';
-import { AlertCircle, Loader2, X, Upload, FileText, Trash2 } from 'lucide-react';
+import { AlertCircle, Loader2, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { propertyAPI, processAPI, documentAPI, PropertyResponse, ProcessSummaryResponse, MessageResponse, CMAResponse, getCurrentUserId } from '@/lib/api';
 import { Document, Packer, Paragraph, TextRun, HeadingLevel, AlignmentType, Table, TableRow, TableCell, WidthType, BorderStyle } from 'docx';
 import { PropertiesSkeleton } from "@/components/skeletons/pages"
+import { editPropertyHref, listQuery } from "@/lib/properties-view"
 
 
 
@@ -131,10 +132,6 @@ const Page = () => {
     const [downloadError, setDownloadError] = useState<string | null>(null);
 
     // Edit modal state
-    const [isEditModalOpen, setIsEditModalOpen] = useState(false);
-    const [isSavingEdit, setIsSavingEdit] = useState(false);
-    const [editFourPointFile, setEditFourPointFile] = useState<File | null>(null);
-    const [editHomeInspectionFile, setEditHomeInspectionFile] = useState<File | null>(null);
 
 
     // Delete confirmation modal state
@@ -579,67 +576,6 @@ const Page = () => {
         }
     }, [propertyToDelete, properties]);
 
-    // Open restart process modal
-    const handleOpenEditModal = useCallback((property: Property) => {
-        if (property.brokerageStatus) return;
-        setEditFourPointFile(null);
-        setEditHomeInspectionFile(null);
-        setIsEditModalOpen(true);
-    }, [properties]);
-
-    const handleSavePropertyEdit = useCallback(async () => {
-        if (!selectedProperty || selectedProperty.brokerageStatus) return;
-
-        const userId = getCurrentUserId();
-        if (!userId) {
-            setError('Please login to edit properties');
-            return;
-        }
-
-        setIsSavingEdit(true);
-
-        try {
-            // Check if any documents are being uploaded
-            const filesToUpload: File[] = [];
-            const docTypes: ('4point' | 'home_inspection')[] = [];
-
-            if (editFourPointFile) {
-                filesToUpload.push(editFourPointFile);
-                docTypes.push('4point');
-            }
-            if (editHomeInspectionFile) {
-                filesToUpload.push(editHomeInspectionFile);
-                docTypes.push('home_inspection');
-            }
-
-            if (filesToUpload.length > 0) {
-                // Use the new resetAndReprocess API which handles everything in one call:
-                // - Deletes all existing documents
-                // - Uploads new documents
-                // - Starts processing pipeline
-                await propertyAPI.resetAndReprocess(selectedProperty.id, filesToUpload, docTypes);
-            }
-
-            // Refresh properties list
-            await fetchPropertiesWithStatus();
-
-            setIsEditModalOpen(false);
-            setEditFourPointFile(null);
-            setEditHomeInspectionFile(null);
-            
-            if (filesToUpload.length > 0) {
-                showToast('Property updated and processing restarted!', 'success');
-            } else {
-                showToast('Property updated successfully!', 'success');
-            }
-        } catch (err) {
-            console.error('Error updating property:', err);
-            showToast(err instanceof Error ? err.message : 'Failed to update property. Please try again.', 'error');
-        } finally {
-            setIsSavingEdit(false);
-        }
-    }, [selectedProperty, editFourPointFile, editHomeInspectionFile, fetchPropertiesWithStatus]);
-
     // Generate property details for selected property
     // Note: documentsTotal is set to actual submitted count so 1/1 or 2/2 both show as complete
     const selectedDetail: PropertyDetail | null = selectedProperty ? {
@@ -679,7 +615,7 @@ const Page = () => {
                     property={selectedDetail}
                     cma={canValue && cmaRevision === accessRevision ? cmaMap.get(selectedProperty.id) ?? null : null}
                     cmaLoading={isCmaLoading} cmaError={canValue && cmaError && !isCmaLoading} onRetryCma={() => setCmaAttempt(value => value + 1)} onCmaRefreshed={handleCmaRefreshed}
-                    onClose={closePropertyParam} onEdit={() => handleOpenEditModal(selectedProperty)}
+                    onClose={closePropertyParam} onEdit={() => router.push(editPropertyHref(selectedProperty.id, listQuery(searchParams)))}
                     onDownload={() => handleDownload(selectedProperty.id)}
                     onDelete={() => openDeleteModal(selectedProperty.id)}
                     onContinueSetup={() => router.push(`/manage-properties/add-properties?draft=${selectedProperty.id}`)}
@@ -687,139 +623,6 @@ const Page = () => {
             </PropertiesWorkspace>
             {isDownloading && <div role="status" className="fixed bottom-24 right-6 rounded-xl border border-surface-border bg-surface p-4 shadow-lg">Preparing report?</div>}
             {downloadError && <div role="alert" className="fixed bottom-24 right-6 rounded-xl bg-chip-red p-4 text-chip-red-ink">{downloadError}<button className="ml-3 min-h-11" onClick={() => setDownloadError(null)}>Dismiss</button></div>}
-
-            {/* Edit Property Modal */}
-            {isEditModalOpen && selectedProperty && (
-                <div className="fixed inset-0 bg-foreground/40 flex items-center justify-center z-50 p-4">
-                    <div className="bg-surface rounded-lg shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
-                        <div className="p-6 border-b border-control-border flex items-center justify-between sticky top-0 bg-surface">
-                            <h2 className="text-xl font-bold text-ink">Edit Property</h2>
-                            <p className="text-sm text-ink-muted">Upload new documents to update the property</p>
-                            <button
-                                onClick={() => setIsEditModalOpen(false)}
-                                className="text-ink-muted hover:text-ink-muted transition-colors"
-                            >
-                                <X className="h-6 w-6" />
-                            </button>
-                        </div>
-
-                        <div className="p-6 space-y-6">
-                            {/* Property Info Display */}
-                            <div className="bg-note p-4 rounded-lg">
-                                <h3 className="font-semibold text-ink mb-2">{selectedProperty.name}</h3>
-                                <p className="text-sm text-ink-muted">{selectedProperty.location}</p>
-                                {selectedProperty.clientName && (
-                                    <p className="text-sm text-ink-muted mt-1">Client: {selectedProperty.clientName}</p>
-                                )}
-                            </div>
-
-                            {/* Document Upload Section */}
-                            <div>
-                                <h3 className="font-semibold text-ink mb-2">Upload Documents (Optional)</h3>
-                                <p className="text-sm text-ink-muted mb-4">
-                                    {(editFourPointFile ? 1 : 0) + (editHomeInspectionFile ? 1 : 0)} document(s) selected
-                                </p>
-                                <p className="text-xs text-amber-600 mb-4">
-                                    Upload documents to restart the processing pipeline
-                                </p>
-
-                                {/* 4-Point File Upload */}
-                                <div className="mb-4">
-                                    <label className="block text-sm font-medium text-ink-body mb-2">
-                                        4-Point Inspection Report
-                                    </label>
-                                    <input
-                                        type="file"
-                                        id="edit-fourpoint-upload"
-                                        accept=".pdf"
-                                        onChange={(e) => e.target.files && setEditFourPointFile(e.target.files[0])}
-                                        className="hidden"
-                                    />
-                                    {!editFourPointFile ? (
-                                        <button
-                                            onClick={() => document.getElementById('edit-fourpoint-upload')?.click()}
-                                            className="w-full h-[100px] rounded-lg border-2 border-dashed border-control-border hover:border-primary transition-colors flex flex-col items-center justify-center gap-2"
-                                        >
-                                            <Upload className="h-8 w-8 text-ink-muted" />
-                                            <span className="text-sm text-ink-muted">4-Point File</span>
-                                        </button>
-                                    ) : (
-                                        <div className="relative p-4 bg-primary/10 rounded-lg border border-primary/30">
-                                            <button
-                                                onClick={() => setEditFourPointFile(null)}
-                                                className="absolute top-2 right-2 text-chip-red-ink hover:text-chip-red-ink"
-                                            >
-                                                <X className="h-5 w-5" />
-                                            </button>
-                                            <FileText className="h-6 w-6 text-primary mb-2" />
-                                            <p className="text-sm font-medium text-ink">{editFourPointFile.name}</p>
-                                        </div>
-                                    )}
-                                </div>
-
-                                {/* Home Inspection File Upload */}
-                                <div>
-                                    <label className="block text-sm font-medium text-ink-body mb-2">
-                                        Home Inspection Report
-                                    </label>
-                                    <input
-                                        type="file"
-                                        id="edit-homeinspection-upload"
-                                        accept=".pdf"
-                                        onChange={(e) => e.target.files && setEditHomeInspectionFile(e.target.files[0])}
-                                        className="hidden"
-                                    />
-                                    {!editHomeInspectionFile ? (
-                                        <button
-                                            onClick={() => document.getElementById('edit-homeinspection-upload')?.click()}
-                                            className="w-full h-[100px] rounded-lg border-2 border-dashed border-control-border hover:border-primary transition-colors flex flex-col items-center justify-center gap-2"
-                                        >
-                                            <Upload className="h-8 w-8 text-ink-muted" />
-                                            <span className="text-sm text-ink-muted">Home Inspection</span>
-                                        </button>
-                                    ) : (
-                                        <div className="relative p-4 bg-primary/10 rounded-lg border border-primary/30">
-                                            <button
-                                                onClick={() => setEditHomeInspectionFile(null)}
-                                                className="absolute top-2 right-2 text-chip-red-ink hover:text-chip-red-ink"
-                                            >
-                                                <X className="h-5 w-5" />
-                                            </button>
-                                            <FileText className="h-6 w-6 text-primary mb-2" />
-                                            <p className="text-sm font-medium text-ink">{editHomeInspectionFile.name}</p>
-                                        </div>
-                                    )}
-                                </div>
-                            </div>
-                        </div>
-
-                        <div className="p-6 border-t border-control-border flex gap-3 sticky bottom-0 bg-surface">
-                            <Button
-                                variant="outline"
-                                onClick={() => setIsEditModalOpen(false)}
-                                className="flex-1"
-                                disabled={isSavingEdit}
-                            >
-                                Cancel
-                            </Button>
-                            <Button
-                                onClick={handleSavePropertyEdit}
-                                className="flex-1"
-                                disabled={isSavingEdit}
-                            >
-                                {isSavingEdit ? (
-                                    <span className="flex items-center gap-2">
-                                        <Loader2 className="w-4 h-4 animate-spin" />
-                                        Saving...
-                                    </span>
-                                ) : (
-                                    'Submit'
-                                )}
-                            </Button>
-                        </div>
-                    </div>
-                </div>
-            )}
 
             {/* Delete Confirmation Modal */}
             {isDeleteModalOpen && (

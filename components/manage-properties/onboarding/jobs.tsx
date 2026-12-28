@@ -27,10 +27,10 @@ export function JobStatus({ job, onSettled, onRetry, disabled }: { job: Onboardi
     }, [job.job_id, active, version])
     const current = active && observed?.job_id === job.job_id ? observed : job
     return <div className="rounded-lg border border-gray-200 dark:border-white/10 p-3 space-y-2">
-        <div className="flex flex-wrap justify-between gap-2 text-sm"><span className="font-medium break-all">{current.result.original_filename ?? (current.kind === 'processing' ? 'Preparing property reminders' : 'Reading inspection report')}</span><span role="status">{current.status === 'retried' ? 'Replaced by a retry' : current.status}{jobIsActive(current) ? ` · ${current.progress ?? 0}%` : ''}</span></div>
+        <div className="flex flex-wrap justify-between gap-2 text-sm"><span className="font-medium break-all">{current.result.original_filename ?? (current.kind === 'rebuild' ? 'Building your new timeline' : current.kind === 'processing' ? 'Preparing property reminders' : 'Reading inspection report')}</span><span role="status">{current.status === 'retried' ? 'Replaced by a retry' : current.status}{jobIsActive(current) ? ` · ${current.progress ?? 0}%` : ''}</span></div>
         {jobIsActive(current) && <progress aria-label="Job progress" className="w-full h-2 accent-orange-500" value={current.progress ?? 0} max={100} />}
         {current.error && current.status === 'failed' && <p className="text-sm text-red-600">{current.error}</p>}
         {problem && <p role="alert" className="text-sm text-amber-700 dark:text-amber-300">{problem} <button type="button" className="underline" onClick={() => setVersion(v => v + 1)}>Check progress</button></p>}
-        {current.retryable && current.status === 'failed' && <button type="button" className={actionClass} disabled={disabled} onClick={() => onRetry(current.job_id)}>Retry {current.kind === 'processing' ? 'processing' : 'extraction'}</button>}
+        {current.retryable && current.status === 'failed' && <button type="button" className={actionClass} disabled={disabled} onClick={() => onRetry(current.job_id)}>Retry {current.kind === 'rebuild' ? 'building' : current.kind === 'processing' ? 'processing' : 'extraction'}</button>}
     </div>
 }

@@ -58,7 +58,7 @@ async function setup(page: Page, initial = draft()) {
             return send(state.review)
         }
         if (pathname.endsWith('/onboarding')) { state.legacy = false; return send(state.review) }
-        if (pathname.endsWith('/draft') || pathname.endsWith('/interests')) {
+        if (pathname.endsWith('/draft') || pathname.endsWith('/details')) {
             if (state.stale) {
                 state.stale = false; state.review.revision++; state.review.identity.city = 'Miami'
                 return send({ detail: { code: 'stale_revision', current_revision: state.review.revision } }, 409)
@@ -239,12 +239,12 @@ test('confirmed properties save interests without reopening identity or processi
     const initial = draft(); initial.is_draft = false; initial.process_id = 'already-confirmed'
     const state = await setup(page, initial)
     await page.goto(`${path}?draft=property-exact`)
-    await expect(page.getByLabel('Homeowner name')).toBeDisabled()
+    await expect(page.getByLabel('Homeowner name')).toHaveCount(0)
     await page.getByRole('button', { name: 'Test Team', exact: true }).click()
-    await page.getByRole('button', { name: 'Save interests', exact: true }).click()
+    await page.getByRole('button', { name: 'Save changes', exact: true }).click()
     await expect(page.getByText('Changes saved.', { exact: true })).toBeVisible()
     expect(state.commands).toHaveLength(1)
-    expect(state.commands[0].method).toBe('PUT')
+    expect(state.commands[0].method).toBe('PATCH')
     expect(state.commands[0].body).toEqual({ expected_revision: 1, interests: [{ category_id: 'sports', node_id: 'sports.team', parent_id: 'sports' }] })
 })
 

@@ -80,6 +80,17 @@ export function AddPropertySkeleton() {
   </div>
 }
 
+/** Wins, interests and the new report: three stacked sections. */
+export function EditPropertySkeleton() {
+  return <div role="status" aria-label="Loading property details" className={`${page} gap-5 px-4 py-5 md:px-14 md:py-8`}>
+    <Skeleton className="h-5 w-64 max-w-full" />
+    {["Improvements before closing", "Client interests", "New inspection report"].map(title => <div key={title} className={`${card} space-y-4 p-5 md:p-6`}>
+      <h2 className="text-lg font-semibold">{title}</h2><Skeleton className="h-4 w-2/3" />
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">{times(6, i => <Skeleton key={i} className="h-[52px] rounded-xl" />)}</div>
+    </div>)}
+  </div>
+}
+
 function ContractorsSkeleton() {
   const panel = "min-w-0 rounded-[20px] border border-surface-border bg-surface p-4 xl:p-3"
   return <div className="p-4 font-manrope text-ink">
@@ -291,6 +302,7 @@ function contentFor(pathname: string): ReactNode {
   if (pathname === "/messages/celebrations") return <ReconnectionsSkeleton />
   if (pathname.startsWith("/messages")) return <MessagesSkeleton />
   if (pathname === "/manage-properties/add-properties") return <AddPropertySkeleton />
+  if (/^\/manage-properties\/[^/]+\/edit$/.test(pathname)) return <EditPropertySkeleton />
   if (/^\/(manage-)?properties/.test(pathname)) return <PropertiesSkeleton detail={/properties\/[^/]+/.test(pathname)} />
   if (pathname === "/contractors") return <ContractorsSkeleton />
   if (pathname === "/shield") return <ShieldSkeleton />

@@ -1,4 +1,4 @@
-import type { DraftForm, DraftPatch, DraftReview, OnboardingJob, OnboardingUpload, OnboardingConfirmation, DocumentKind, InterestTaxonomy, InterestSearch } from "./onboarding";
+import type { DraftForm, DetailsPatch, DraftPatch, DraftReview, OnboardingJob, OnboardingUpload, OnboardingConfirmation, DocumentKind, InterestTaxonomy, InterestSearch } from "./onboarding";
 // lib/api.ts - API Service Layer for VianoSystems
 // Updated to match exact backend OpenAPI schemas
 // Includes JWT refresh token handling and 401 interceptor
@@ -467,46 +467,6 @@ export const propertyAPI = {
         }),
 
     /**
-     * Reset and reprocess a property (JWT-based)
-     * This endpoint:
-     * - Deletes all existing documents (from S3 and RDS)
-     * - Deletes all related processes, messages, and engine results
-     * - Uploads new documents to S3 and stores metadata in RDS
-     * - Starts a new processing pipeline
-     * Returns immediately with process_id for tracking.
-     */
-    resetAndReprocess: async (
-        propertyId: string,
-        files: File[],
-        docTypes: ('4point' | 'home_inspection')[]
-    ): Promise<{ process_id: string }> => {
-        const formData = new FormData();
-
-        // Add files
-        files.forEach(file => formData.append('files', file));
-
-        // Build query params for doc_types
-        const params = new URLSearchParams();
-        docTypes.forEach(dt => params.append('doc_types', dt));
-
-        const queryString = params.toString();
-        const url = `${API_BASE_URL}/api/property/my-properties/${propertyId}/reset-and-reprocess${queryString ? `?${queryString}` : ''}`;
-
-        const response = await fetch(url, {
-            method: 'POST',
-            body: formData,
-            headers: buildFetchHeaders({}, false),
-        });
-
-        if (!response.ok) {
-            const error = await response.json().catch(() => ({ detail: 'Failed to reset and reprocess' }));
-            throw new Error(error.detail || 'Failed to reset and reprocess');
-        }
-
-        return response.json();
-    },
-
-    /**
      * Upload a PDF and extract property data (PDF-first flow)
      * Creates a draft property with extracted data
      *
@@ -576,7 +536,7 @@ export const propertyAPI = {
         }),
 
     /**
-     * Edit property documents (legacy - use resetAndReprocess for better handling) (JWT-based)
+     * Edit property documents (JWT-based)
      * - Remove existing documents by providing document IDs
      * - Upload new documents with their types
      */
@@ -2684,5 +2644,8 @@ export const onboardingAPI = {
         if (category) query.set('category_id', category);
         return apiRequest<InterestSearch>(`/api/interests/search?${query}`, { signal });
     },
-    updateInterests: (id: string, revision: number, interests: DraftForm['interests']) => apiRequest<DraftReview>(`/api/property/my-properties/${encodeURIComponent(id)}/interests`, { method: 'PUT', body: JSON.stringify({ expected_revision: revision, interests }) }),
+    updateDetails: (id: string, patch: DetailsPatch) => apiRequest<DraftReview>(`/api/property/my-properties/${encodeURIComponent(id)}/details`, { method: 'PATCH', body: JSON.stringify(patch) }),
+    rebuildTimeline: (id: string, revision: number, documentIds: string[], inspectionDate: string) => apiRequest<DraftReview>(`/api/property/my-properties/${encodeURIComponent(id)}/rebuild-timeline`, {
+        method: 'POST', body: JSON.stringify({ expected_revision: revision, document_ids: documentIds, inspection_date: inspectionDate }),
+    }),
 };
