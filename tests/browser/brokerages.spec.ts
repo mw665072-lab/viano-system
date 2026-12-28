@@ -4,9 +4,9 @@ async function setup(page: Page, role = 'broker', brokerHasSeat = false) {
   const state = { role, revision: 1, status: 'active', owner: 'agent', conflict: false, pending: false,
     enrolled: false, writes: [] as { path: string; body: Record<string, unknown> }[], invited: false }
   const agents = [
-    { user_id: 'broker', name: 'Broker Owner', email: 'broker@example.com', role: 'broker', active: true, agent_seat: false, revision: 1, property_limit: 0, active_properties: 0, stored_properties: 0, pending_properties: 0 },
-    { user_id: 'agent', name: 'Agent One', email: 'agent@example.com', role: 'agent', active: true, agent_seat: true, revision: 1, property_limit: 2, active_properties: 1, stored_properties: 0, pending_properties: 0 },
-    { user_id: 'target', name: 'Agent Two', email: 'target@example.com', role: 'agent', active: true, agent_seat: true, revision: 1, property_limit: 2, active_properties: 0, stored_properties: 0, pending_properties: 0 },
+    { user_id: 'broker', name: 'Broker Owner', email: 'broker@example.com', role: 'broker', active: true, agent_seat: false, revision: 1, property_limit: 0, active_properties: 0, stored_properties: 0, pending_properties: 0, clients: 0, due_count: 0, overdue_count: 0, last_contact_on: null },
+    { user_id: 'agent', name: 'Agent One', email: 'agent@example.com', role: 'agent', active: true, agent_seat: true, revision: 1, property_limit: 2, active_properties: 1, stored_properties: 0, pending_properties: 0, clients: 0, due_count: 0, overdue_count: 0, last_contact_on: null },
+    { user_id: 'target', name: 'Agent Two', email: 'target@example.com', role: 'agent', active: true, agent_seat: true, revision: 1, property_limit: 2, active_properties: 0, stored_properties: 0, pending_properties: 0, clients: 0, due_count: 0, overdue_count: 0, last_contact_on: null },
   ]
   await page.addInitScript(() => { localStorage.setItem('authToken', 'test-token'); localStorage.setItem('userId', 'test-user'); localStorage.setItem('userName', 'Test User') })
   await page.route('**/*', async route => {
@@ -20,7 +20,7 @@ async function setup(page: Page, role = 'broker', brokerHasSeat = false) {
     if (path === '/api/auth/user/me') return send({ id: 'test-user', first_name: 'Test', last_name: 'User', sms_consent: false })
     if (path === '/api/billing/status') return send({ has_subscription: false, capabilities: {} })
     if (path === '/api/brokerages/me') return send({ membership: state.role === 'none' ? null : { brokerage_id: 'firm', name: 'Harbor Realty', role: state.role, can_manage: state.role === 'broker', agent_seat: state.role === 'agent' || brokerHasSeat, property_limit: 2 } })
-    if (path === '/api/brokerages/firm/overview') return send({ name: 'Harbor Realty', seat_limit: 5, seats_reserved: 2, property_limit: 10, allocated_properties: 4, active_properties: 1, stored_properties: 0, pending_properties: 0, billing_policy: 'individual_subscriptions' })
+    if (path === '/api/brokerages/firm/overview') return send({ name: 'Harbor Realty', seat_limit: 5, seats_reserved: 2, property_limit: 10, allocated_properties: 4, active_properties: 1, stored_properties: 0, pending_properties: 0, billing_policy: 'individual_subscriptions', clients: 1, active_agents: 2, pending_invitations: 0, due_count: 0, overdue_count: 0, check_ins: [] })
     if (path === '/api/brokerages/firm/billing') return send({ test_mode: true, plans: [], subscription: { plan: 'test', active: true, mode: 'test', status: 'active', monthly_price_cents: 0, current_period_end: null, cancel_at_period_end: false, revision: 1 }, quotes: [] })
     if (path === '/api/brokerages/firm/agents') return send({ items: agents, invitations: state.invited ? [{ invitation_id: 'inv', email: 'new@example.com', expires_at: '2026-12-07', property_limit: 1 }] : [] })
     if (path === '/api/brokerages/firm/invitations') { state.invited = true; return send({ token: 'invitation-token-123456789', expires_at: '2026-12-07' }) }
@@ -38,7 +38,7 @@ async function setup(page: Page, role = 'broker', brokerHasSeat = false) {
       if (body.target_user_id && !state.pending) state.owner = String(body.target_user_id)
       return send({ operation_id: 'op', state: state.pending ? 'pending' : 'completed', blockers: [], property_ids: ['home'], action: body.action })
     }
-    if (path === '/api/brokerages/firm/operations') return send({ items: state.pending ? [{ operation_id: 'op', action: 'reassign', state: 'pending', property_ids: ['home'], target_user_id: 'target', blockers: [{ code: 'delivery_cleanup_pending', count: 1 }], created_at: '2026-11-30' }] : [] })
+    if (path === '/api/brokerages/firm/operations') return send({ items: state.pending ? [{ operation_id: 'op', action: 'reassign', state: 'pending', property_ids: ['home'], source_user_ids: ['agent'], target_user_id: 'target', blockers: [{ code: 'delivery_cleanup_pending', count: 1 }], created_at: '2026-11-30' }] : [] })
     if (path === '/api/brokerages/firm/audit') return send({ items: [] })
     return send({ detail: `Unexpected API ${path}` }, 404)
   })
@@ -48,12 +48,12 @@ async function setup(page: Page, role = 'broker', brokerHasSeat = false) {
 test('broker overview and property history are read only', async ({ page }, testInfo) => {
   const state = await setup(page)
   await page.goto('/broker')
-  await expect(page.getByRole('heading', { name: 'Portfolio', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Team overview', exact: true })).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('broker-desktop.png'), fullPage: true })
-  await page.getByRole('link', { name: 'Properties', exact: true }).click()
-  await page.getByRole('link', { name: 'Open 1 Main Street', exact: true }).click()
+  await page.getByRole('link', { name: 'Clients', exact: true }).click()
+  await page.getByRole('link', { name: 'View 1 Main Street', exact: true }).click()
   await expect(page).toHaveURL(/\/broker\/properties\/home$/, { timeout: 20_000 })
-  await expect(page.getByText('Read-only brokerage record. Change it with Store or Reassign.')).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByText('Read only', { exact: true })).toBeVisible({ timeout: 20_000 })
   await expect(page.getByText('Home check-in')).toBeVisible()
   expect(state.writes).toEqual([])
 })
@@ -61,15 +61,16 @@ test('broker overview and property history are read only', async ({ page }, test
 test('invitation reserves a seat and produces a link for manual sharing', async ({ page }) => {
   const state = await setup(page)
   await page.goto('/broker/agents')
+  await page.getByRole('link', { name: 'Invite agent' }).click()
   await page.getByLabel('Email', { exact: true }).fill('new@example.com')
-  await page.getByLabel('Allocation', { exact: true }).fill('1')
+  await page.getByLabel('Property allocation', { exact: true }).fill('1')
   await page.getByRole('button', { name: 'Create invite' }).click()
   await expect(page.getByLabel('Invitation link', { exact: true })).toHaveValue(/\/broker\/invitation\?token=/)
   expect(state.writes).toHaveLength(1)
   await page.getByRole('button', { name: 'Done' }).click()
   await page.getByRole('button', { name: 'Revoke', exact: true }).click()
   await page.getByRole('button', { name: 'Revoke invitation' }).click()
-  await expect(page.getByText('No pending invitations on this page.')).toBeVisible()
+  await expect(page.getByText('No pending invitations.')).toBeVisible()
 })
 
 test('invitation acceptance requires reviewing brokerage identity', async ({ page }) => {
@@ -102,11 +103,11 @@ test('reassignment previews exact properties and preserves edits after a conflic
   const state = await setup(page)
   await page.goto('/broker/properties')
   await page.getByLabel('Select 1 Main Street').check()
-  await page.getByRole('button', { name: 'Reassign', exact: true }).click()
-  await page.getByLabel('Target agent').selectOption('target')
+  await page.getByRole('button', { name: 'Reassign 1', exact: true }).click()
+  await page.getByRole('radio', { name: 'Agent Two' }).check()
   await page.getByRole('textbox', { name: 'Reason', exact: true }).fill('Agent is moving to a different team.')
   state.conflict = true
-  await page.getByRole('button', { name: 'Confirm reassign' }).click()
+  await page.getByRole('button', { name: 'Move 1 property to Agent Two' }).click()
   await expect(page.getByRole('alert').filter({ hasText: 'This record changed' })).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Reason', exact: true })).toHaveValue('Agent is moving to a different team.')
   expect(state.writes.at(-1)?.body.revisions).toEqual({ home: 1 })
@@ -116,9 +117,9 @@ test('reassignment previews exact properties and preserves edits after a conflic
 test('pending delivery cleanup is visible and mobile layout fits', async ({ page }, testInfo) => {
   const state = await setup(page); state.pending = true
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('/broker/operations')
-  await expect(page.getByText('Scheduled messages awaiting cancellation', { exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Retry now' })).toBeVisible()
+  await page.goto('/broker/activity')
+  await expect(page.getByText('Scheduled messages awaiting cancellation (1)', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Check now' })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   await page.screenshot({ path: testInfo.outputPath('broker-mobile.png'), fullPage: true })
   expect(state.writes).toEqual([])

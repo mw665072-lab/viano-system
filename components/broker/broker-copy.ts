@@ -62,13 +62,25 @@ export function blockerLabel(code: string) {
   return blockers[code] ?? errors[code] ?? 'A pending task needs review'
 }
 
+/** The API sends UTC times without a zone; without the Z a browser reads them as local and can show the day before. */
+const utc = (value: string) => new Date(value.includes('T') && !/(Z|[+-]\d\d:?\d\d)$/.test(value) ? `${value}Z` : value)
+
 export function brokerageDate(value: string) {
-  const date = new Date(value)
+  const date = utc(value)
   return Number.isFinite(date.getTime()) ? date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }) : ''
+}
+
+/** "Today", "Yesterday", "12 days ago" for a calendar date (YYYY-MM-DD), read in the brokerage's time zone. */
+export function daysAgo(value: string | null | undefined, now = new Date()) {
+  if (!value) return 'No contact logged'
+  const today = Date.parse(now.toLocaleDateString('en-CA', { timeZone: 'America/New_York' }))
+  const days = Math.round((today - Date.parse(value.slice(0, 10))) / 86_400_000)
+  if (!Number.isFinite(days)) return ''
+  return days <= 0 ? 'Today' : days === 1 ? 'Yesterday' : `${days} days ago`
 }
 
 export function brokerageInitials(name: string) {
   return name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase()
 }
 
-export const operationLabel: Record<string, string> = { store: 'Storage', reassign: 'Reassignment', activate: 'Activation' }
+export const operationLabel: Record<string, string> = { store: 'Storage', reassign: 'Reassignment', activate: 'Reactivation' }

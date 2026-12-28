@@ -1,14 +1,20 @@
 import { apiRequest, BROKER_CONTEXT_STORAGE_KEY, getCurrentUserId } from './api'
 
 export interface Membership { brokerage_id: string; name: string; broker_name?: string; role: 'broker' | 'agent'; can_manage: boolean; agent_seat: boolean; property_limit: number }
-export interface Overview { name: string; seat_limit: number; seats_reserved: number; property_limit: number; allocated_properties: number; active_properties: number; stored_properties: number; pending_properties: number; billing_policy: string }
-export interface Agent { user_id: string; name: string; email: string; role: string; active: boolean; agent_seat: boolean; revision: number; property_limit: number; active_properties: number; stored_properties: number; pending_properties: number }
+export interface Overview { name: string; seat_limit: number; seats_reserved: number; property_limit: number; allocated_properties: number; active_properties: number; stored_properties: number; pending_properties: number; billing_policy: string; clients: number; active_agents: number; pending_invitations: number; due_count: number; overdue_count: number; check_ins: CheckIn[] }
+export interface Agent { user_id: string; name: string; email: string; role: string; active: boolean; agent_seat: boolean; revision: number; property_limit: number; active_properties: number; stored_properties: number; pending_properties: number; clients: number; due_count: number; overdue_count: number; last_contact_on: string | null }
 export interface Invitation { invitation_id: string; email: string; expires_at: string; property_limit: number }
-export interface BrokerProperty { property_id: string; name: string; address: string; location?: string | null; client_name: string | null; user_id: string; status: string; revision: number }
-export interface AuditEvent { event_id?: string; actor_id: string; action: string; subject_id?: string; date?: string; created_at?: string; details: Record<string, unknown> }
+export interface BrokerProperty { property_id: string; name: string; address: string; location?: string | null; client_name: string | null; user_id: string; status: string; revision: number; last_contact_on?: string | null; next_touchpoint?: NextTouchpoint | null; stored?: { on: string; reason: string | null; agent_id: string | null } | null }
+export interface AuditEvent { event_id?: string; actor_id: string; action: string; subject_id?: string; property?: { address: string; client_name: string | null } | null; date?: string; created_at?: string; details: Record<string, unknown> }
 export interface PropertyDetail extends BrokerProperty { read_only: boolean; documents: { document_id: string; name: string; type: string }[]; systems: { system_id: string; system_type: string; mfg_year: number | null; installed_year?: number | null; age_at_inspection: number | null }[]; improvements: { category: string; work_type: string; installed_year: number | null }[]; interests: { label: string | null; node_id: string | null }[]; contacts: { actor_id: string; date: string; title: string | null }[]; history: AuditEvent[] }
-export interface Operation { operation_id: string; action: string; state: string; property_ids: string[]; target_user_id: string | null; blockers: { code: string; count: number }[]; created_at: string; completed_at?: string | null; last_rechecked_at?: string | null }
+export interface Operation { operation_id: string; action: string; state: string; property_ids: string[]; target_user_id: string | null; source_user_ids?: string[]; reason?: string; blockers: { code: string; count: number }[]; created_at: string; completed_at?: string | null; last_rechecked_at?: string | null }
 export type Action = 'store' | 'activate' | 'reassign'
+export interface NextTouchpoint { title: string; on: string; overdue: boolean }
+export interface CheckIn { property_id: string; address: string; client_name: string | null; user_id: string; last_contact_on: string | null; next_touchpoint: NextTouchpoint | null }
+/** Read only: titles are neutral and no message text is included. */
+export interface Touchpoint { item_id: string; on: string; status: TouchpointView; title: string; property_id: string; address: string; client_name: string | null; user_id: string; contacted_by?: string }
+export type TouchpointView = 'due' | 'overdue' | 'contacted'
+export interface TouchpointPage { month: string; view: TouchpointView; counts: Record<TouchpointView, number>; items: Touchpoint[]; total: number }
 export interface Preview { action: Action; target_user_id: string | null; properties: { property_id: string; name: string; source_user_id: string; status: string; revision: number }[]; blockers: { code: string; count: number }[]; history_preserved: boolean }
 export interface Removal { user_id: string; revision: number; properties: BrokerProperty[]; total_properties: number; pending_target_operations: string[]; can_remove: boolean }
 
@@ -31,7 +37,15 @@ export const brokerAPI = {
   requestQuote: (id: string, seats: number, properties: number, notes: string) => post<{ request_id: string; status: string }>(`${root(id)}/billing/quote`, { seats, properties, notes }),
   me: () => apiRequest<{ membership: Membership | null }>('/api/brokerages/me'),
   overview: (id: string) => apiRequest<Overview>(`${root(id)}/overview`),
-  agents: (id: string, offset = 0) => apiRequest<{ items: Agent[]; invitations: Invitation[] }>(`${root(id)}/agents?offset=${offset}&limit=50`),
+  agents: (id: string, offset = 0, search = '') => apiRequest<{ items: Agent[]; total?: number; invitations: Invitation[] }>(
+    `${root(id)}/agents?offset=${offset}&limit=50${search ? `&search=${encodeURIComponent(search)}` : ''}`),
+  agent: (id: string, user: string) => apiRequest<Agent>(`${root(id)}/agents/${encodeURIComponent(user)}`),
+  touchpoints: (id: string, view: TouchpointView, agent = '', search = '', offset = 0, limit = 50) => {
+    const query = new URLSearchParams({ view, offset: String(offset), limit: String(limit) })
+    if (agent) query.set('agent', agent)
+    if (search) query.set('search', search)
+    return apiRequest<TouchpointPage>(`${root(id)}/touchpoints?${query}`)
+  },
   invite: (id: string, email: string, property_limit: number) => post<{ token: string; expires_at: string }>(`${root(id)}/invitations`, { email, property_limit }),
   revoke: (id: string, invitation: string) => post(`${root(id)}/invitations/${encodeURIComponent(invitation)}/revoke`),
   accept: (token: string) => post<{ membership: Membership }>('/api/brokerages/invitations/accept', { token }).finally(clearBrokerContext),

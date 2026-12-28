@@ -1,11 +1,9 @@
 'use client'
 
 import { useBrokerWorkspace } from './broker-shell'
-import BrokerAgents from './broker-agents'
 import BrokerPlans from './broker-plans'
 import BrokerPropertyDetail from './broker-property-detail'
-import BrokerOperations from './broker-operations'
-import BrokerHistory from './broker-history'
+import BrokerActivity from './broker-activity'
 import BrokerSettings from './broker-settings'
 
 export default function BrokerDashboard({ section, propertyId, onboarding = false, checkoutResult }: { section?: string; propertyId?: string; onboarding?: boolean; checkoutResult?: string }) {
@@ -14,9 +12,7 @@ export default function BrokerDashboard({ section, propertyId, onboarding = fals
   if (propertyId) return <BrokerPropertyDetail key={propertyId} bid={bid} propertyId={propertyId} />
   switch (section) {
     case 'plans': return <BrokerPlans bid={bid} onboarding={onboarding} checkoutResult={checkoutResult} />
-    case 'agents': return <BrokerAgents />
-    case 'operations': return <BrokerOperations bid={bid} />
-    case 'history': return <BrokerHistory bid={bid} />
+    case 'activity': return <BrokerActivity bid={bid} />
     default: return <BrokerSettings />
   }
 }

@@ -1,26 +1,26 @@
 'use client'
 
 import Link from 'next/link'
+import { useSearchParams } from 'next/navigation'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { brokerAPI, type Agent, type Invitation, type Removal } from '@/lib/brokerages'
+import { brokerAPI, type Agent, type Invitation } from '@/lib/brokerages'
 import { copyText } from '@/lib/outreach-dates'
 import { useKeyedRequest } from '@/lib/use-keyed-request'
 import { brokerageDate, brokerageError } from './broker-copy'
+import { PAGE_SIZE, PortfolioPager, SearchBox, pageOffset, setFilter, usePortfolioAgents } from './broker-portfolio-ui'
+import { RemoveAgentButton } from './broker-remove-agent'
 import { useBrokerWorkspace } from './broker-shell'
-import { BrokerDialog, StatusBadge } from './broker-ui'
+import { BrokerDialog, Person } from './broker-ui'
 import s from './broker-overview.module.css'
 import { BrokerAgentsSkeleton } from '@/components/skeletons/broker'
 
-const PAGE_SIZE = 50
 const MAX_ALLOCATION = 100_000
 
-function Row({ agent, bid, lastBroker, refresh }: { agent: Agent; bid: string; lastBroker: boolean; refresh: () => void }) {
+function Allocation({ agent, bid, refresh }: { agent: Agent; bid: string; refresh: () => void }) {
   const [limit, setLimit] = useState(String(agent.property_limit))
   const [saved, setSaved] = useState({ propertyLimit: agent.property_limit, revision: agent.revision })
   const [busy, setBusy] = useState(false)
-  const [allocationError, setAllocationError] = useState('')
-  const [removalError, setRemovalError] = useState('')
-  const [removal, setRemoval] = useState<Removal | null>(null)
+  const [error, setError] = useState('')
   const valid = limit !== '' && Number.isInteger(Number(limit)) && Number(limit) >= 0 && Number(limit) <= MAX_ALLOCATION
   const changed = Number(limit) !== saved.propertyLimit
   const errorId = `allocation-error-${agent.user_id}`
@@ -29,168 +29,159 @@ function Row({ agent, bid, lastBroker, refresh }: { agent: Agent; bid: string; l
     event.preventDefault()
     if (busy || !valid || !changed) return
     setBusy(true)
-    setAllocationError('')
+    setError('')
     try {
       const propertyLimit = Number(limit)
       const { revision } = await brokerAPI.allocation(bid, { user_id: agent.user_id, revision: saved.revision }, propertyLimit)
       setSaved({ propertyLimit, revision })
       refresh()
     }
-    catch (error) { setAllocationError(brokerageError(error, 'Could not save the allocation. Try again.')) }
+    catch (failure) { setError(brokerageError(failure, 'Could not save the allocation. Try again.')) }
     finally { setBusy(false) }
   }
 
-  async function review() {
-    setBusy(true)
-    setRemovalError('')
-    try { setRemoval(await brokerAPI.removalPreview(bid, agent.user_id)) }
-    catch (error) { setRemovalError(brokerageError(error, 'Could not review removal. Try again.')) }
-    finally { setBusy(false) }
-  }
+  return <form onSubmit={save} className={s.inlineForm}>
+    <input aria-label={`Allocation for ${agent.name}`} aria-invalid={!!error} aria-describedby={error ? errorId : undefined}
+      className={s.input} type="number" min={0} max={MAX_ALLOCATION} required value={limit} disabled={busy}
+      onChange={event => { setLimit(event.target.value); setError('') }} />
+    {changed && <button className={s.button} disabled={busy || !valid}>Save</button>}
+    {error && <p id={errorId} role="alert" className={s.inlineError}>{error}</p>}
+  </form>
+}
 
-  async function remove() {
-    if (!removal?.can_remove || lastBroker || busy) return
-    setBusy(true)
-    setRemovalError('')
-    try { await brokerAPI.remove(bid, removal); setRemoval(null); refresh() }
-    catch (error) { setRemovalError(brokerageError(error, 'Could not remove this agent. Try again.')) }
-    finally { setBusy(false) }
-  }
-
+function AgentRow({ agent, bid, lastBroker, refresh }: { agent: Agent; bid: string; lastBroker: boolean; refresh: () => void }) {
+  const url = `/broker/agents/${encodeURIComponent(agent.user_id)}`
+  const works = agent.active && agent.agent_seat
   return <tr>
-    <td data-label="Agent"><strong>{agent.name}</strong><p className={s.muted}>{agent.email}</p></td>
-    <td data-label="Role">{agent.role === 'broker' ? 'Broker' : 'Agent'}{lastBroker && <p><span className={`${s.chip} ${s.stored}`}>Last broker</span></p>}</td>
-    <td data-label="Allocation">{agent.active && agent.agent_seat ? <form onSubmit={save} className={s.inlineForm}>
-      <input aria-label={`Allocation for ${agent.name}`} aria-invalid={!!allocationError} aria-describedby={allocationError ? errorId : undefined}
-        className={s.input} type="number" min={0} max={MAX_ALLOCATION} required value={limit} disabled={busy}
-        onChange={event => { setLimit(event.target.value); setAllocationError('') }} />
-      {changed && <button className={s.button} disabled={busy || !valid}>Save</button>}
-      {allocationError && <p id={errorId} role="alert" className={s.inlineError}>{allocationError}</p>}
-    </form> : `${agent.property_limit} properties`}</td>
-    <td data-label="Portfolio">{agent.active_properties} active · {agent.pending_properties} pending · {agent.stored_properties} stored</td>
-    <td data-label="Actions">{agent.active ? <span title={lastBroker ? 'A company needs at least one broker.' : undefined}>
-      <button type="button" className={s.button} disabled={lastBroker || busy} onClick={() => void review()}
-        aria-describedby={lastBroker ? `last-broker-${agent.user_id}` : undefined}>Remove</button>
-      {lastBroker && <span id={`last-broker-${agent.user_id}`} className="sr-only">A company needs at least one broker.</span>}
-    </span> : 'Removed'}
-    {!removal && removalError && <p className={s.inlineError} role="alert">{removalError}</p>}
-    {removal && <BrokerDialog title={`Remove ${agent.name}?`} onClose={() => { if (!busy) setRemoval(null) }}>
-      {removal.can_remove ? <p>This revokes brokerage access. Stored records move to the acting broker&apos;s read-only custody.</p> :
-        <p>{removal.total_properties ? <>{agent.name} still has {removal.total_properties} {removal.total_properties === 1 ? 'property' : 'properties'}. Reassign or store {removal.total_properties === 1 ? 'it' : 'them'} before removing this agent.</> : 'Review pending property changes before removing this agent.'}</p>}
-      {!!removal.properties.length && <ul className={s.dialogList}>{removal.properties.map(property => <li key={property.property_id}><span>{property.name}</span><StatusBadge status={property.status} /></li>)}</ul>}
-      {removalError && <p className={s.inlineError} role="alert">{removalError}</p>}
-      <div className={s.dialogActions}>
-        {removal.can_remove ? <><button className={s.button} disabled={busy} onClick={() => setRemoval(null)}>Cancel</button>
-          <button className={`${s.button} ${s.danger}`} disabled={busy} onClick={() => void remove()}>{busy ? 'Removing…' : 'Remove agent'}</button></> : <>
-          <button className={s.button} disabled>Remove</button>
-          <Link className={`${s.button} ${s.primary}`} href={`/broker/properties?agent=${encodeURIComponent(agent.user_id)}`}>Review properties</Link>
-        </>}
-      </div>
-    </BrokerDialog>}
-    </td>
+    <td data-label="Agent"><Person name={agent.name} detail={agent.email} />
+      {agent.role === 'broker' && <p><span className={`${s.chip} ${s.stored}`}>{lastBroker ? 'Last broker' : 'Broker'}</span></p>}</td>
+    <td data-label="Clients">{agent.clients}</td>
+    <td data-label="Active">{agent.active_properties}{agent.pending_properties > 0 && <p className={s.muted}>{agent.pending_properties} pending</p>}</td>
+    <td data-label="Allocation">{works ? <Allocation agent={agent} bid={bid} refresh={refresh} /> : '—'}</td>
+    <td data-label="Stored">{agent.stored_properties}</td>
+    <td data-label="Due / overdue">{agent.due_count} / {agent.overdue_count}</td>
+    <td>{!agent.active ? <span className={`${s.chip} ${s.stored}`}>Removed</span> : <div className={s.rowActions}>
+      {works && <><Link className={s.button} href={url} aria-label={`View ${agent.name}'s desk`}>View desk</Link>
+        <Link className={`${s.button} ${s.soft}`} href={`${url}/reassign`} aria-label={`Remove and reassign ${agent.name}`}>Remove &amp; reassign</Link></>}
+      {!works && !lastBroker && <RemoveAgentButton bid={bid} agent={agent} onRemoved={refresh}>Remove</RemoveAgentButton>}
+    </div>}</td>
   </tr>
 }
 
-export default function BrokerAgents() {
-  const { membership, billing, canInvite: active } = useBrokerWorkspace()
-  const bid = membership.brokerage_id
-  const [offset, setOffset] = useState(0)
+function InviteDialog({ bid, seats, properties, onClose, onCreated }: { bid: string; seats?: number; properties?: number; onClose: () => void; onCreated: () => void }) {
   const [email, setEmail] = useState('')
   const [allocation, setAllocation] = useState('0')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [dialogError, setDialogError] = useState('')
   const [invite, setInvite] = useState<{ email: string; url: string } | null>(null)
-  const [revoke, setRevoke] = useState<Invitation | null>(null)
   const [copied, setCopied] = useState(false)
-  const inviteField = useRef<HTMLInputElement>(null)
-  const request = useKeyedRequest(`${bid}:${offset}`, () => brokerAPI.agents(bid, offset))
-  const team = useKeyedRequest(request.data ? bid : null, async () => {
-    let count = 0
-    for (let page = 0; ; page += PAGE_SIZE) {
-      const { items } = page === offset && request.data ? request.data : await brokerAPI.agents(bid, page)
-      count += items.filter(agent => agent.active && agent.role === 'broker').length
-      if (count > 1 || items.length < PAGE_SIZE) return count
-    }
-  })
-  useEffect(() => {
-    if (active && window.location.hash === '#invite') inviteField.current?.focus()
-  }, [active])
+  const field = useRef<HTMLInputElement>(null)
+  // Opening a modal focuses its Close button; start in the form instead.
+  useEffect(() => { field.current?.focus() }, [])
 
-  async function createInvite(event: FormEvent) {
+  async function create(event: FormEvent) {
     event.preventDefault()
-    if (busy || !active) return
+    if (busy) return
     setBusy(true)
     setError('')
-    setCopied(false)
-    setDialogError('')
     try {
       const address = email.trim()
       const result = await brokerAPI.invite(bid, address, Number(allocation))
       setInvite({ email: address, url: `${window.location.origin}/broker/invitation?token=${encodeURIComponent(result.token)}` })
-      setEmail('')
-      request.refresh()
+      onCreated()
     } catch (failure) { setError(brokerageError(failure, 'Could not create the invitation. Try again.')) }
     finally { setBusy(false) }
+  }
+
+  if (invite) return <BrokerDialog key="created" title="Invite created" onClose={onClose}>
+    <p>Share this link with <strong>{invite.email}</strong>. It&apos;s shown only once and works for 7 days. We don&apos;t email it, so send it yourself.</p>
+    <label className={s.dialogField}>Invitation link<input className={s.input} value={invite.url} readOnly onFocus={event => event.target.select()} /></label>
+    {error && <p className={s.inlineError} role="alert">{error}</p>}
+    <div className={s.dialogActions}><button className={s.button} onClick={async () => {
+      try { await copyText(invite.url); setCopied(true); setError('') }
+      catch { setError('Could not copy the link. Select it and copy it manually.') }
+    }}>{copied ? 'Copied' : 'Copy link'}</button><button className={`${s.button} ${s.primary}`} onClick={onClose}>Done</button></div>
+  </BrokerDialog>
+
+  return <BrokerDialog key="form" title="Invite an agent" onClose={() => { if (!busy) onClose() }}>
+    {seats != null && properties != null && <p className={s.muted}>{seats} {seats === 1 ? 'seat' : 'seats'} and {properties.toLocaleString()} {properties === 1 ? 'property' : 'properties'} left to assign.</p>}
+    <form onSubmit={create}>
+      <label className={s.dialogField}>Email<input className={s.input} type="email" required maxLength={320} value={email} ref={field}
+        aria-describedby="invite-email-help" onChange={event => setEmail(event.target.value)} disabled={busy} placeholder="agent@example.com" /></label>
+      <p id="invite-email-help" className={s.muted}>They must sign in with this address to accept.</p>
+      <label className={s.dialogField}>Property allocation<input className={s.input} type="number" required min={0} max={MAX_ALLOCATION} value={allocation}
+        aria-describedby="invite-allocation-help" onChange={event => setAllocation(event.target.value)} disabled={busy} /></label>
+      <p id="invite-allocation-help" className={s.muted}>How many active properties this agent can hold.</p>
+      <p className={`${s.note} mt-4`}>Viano creates a private link for you to share. It works once and expires after 7 days.</p>
+      {error && <p className={s.inlineError} role="alert">{error}</p>}
+      <div className={s.dialogActions}><button type="button" className={s.button} disabled={busy} onClick={onClose}>Cancel</button>
+        <button className={`${s.button} ${s.primary}`} disabled={busy}>{busy ? 'Creating…' : 'Create invite'}</button></div>
+    </form>
+  </BrokerDialog>
+}
+
+export default function BrokerAgents() {
+  const { membership, billing, canInvite, overviewRequest } = useBrokerWorkspace()
+  const bid = membership.brokerage_id
+  const params = useSearchParams()
+  const search = (params.get('q') ?? '').slice(0, 200)
+  const offset = pageOffset(params.get('page'))
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [revoke, setRevoke] = useState<Invitation | null>(null)
+  const request = useKeyedRequest(JSON.stringify([bid, search, offset]), () => brokerAPI.agents(bid, offset, search))
+  // "Last broker" needs the whole team, not the page or search on screen.
+  const team = usePortfolioAgents(bid)
+  const brokers = team.data?.filter(agent => agent.active && agent.role === 'broker').length
+  const company = overviewRequest.data
+  const inviting = canInvite && params.get('invite') === '1'
+
+  function refresh() {
+    request.refresh()
+    void team.refresh()
+    overviewRequest.refresh()
   }
 
   async function revokeInvite() {
     if (!revoke || busy) return
     setBusy(true)
-    setDialogError('')
-    try { await brokerAPI.revoke(bid, revoke.invitation_id); setRevoke(null); request.refresh() }
-    catch (error) { setDialogError(brokerageError(error, 'Could not revoke the invitation. Try again.')) }
+    setError('')
+    try { await brokerAPI.revoke(bid, revoke.invitation_id); setRevoke(null); refresh() }
+    catch (failure) { setError(brokerageError(failure, 'Could not revoke the invitation. Try again.')) }
     finally { setBusy(false) }
   }
 
-  function refreshTeam() {
-    request.refresh()
-    team.refresh()
-  }
-
+  const data = request.data
   return <>
-    <section className={`${s.card} ${s.section}`}><h2>Invite an agent</h2>
-      <p className={s.muted}>Invitation emails aren&apos;t sent yet. You&apos;ll get a link to share, valid for 7 days.</p>
-      <form className={s.inviteForm} onSubmit={createInvite}>
-        <label>Email<input id="invite" ref={inviteField} className={s.input} type="email" required maxLength={320} value={email}
-          onChange={event => setEmail(event.target.value)} disabled={busy || !active} placeholder="agent@example.com" /></label>
-        <label>Allocation<input className={s.input} type="number" required min={0} max={MAX_ALLOCATION} value={allocation}
-          onChange={event => setAllocation(event.target.value)} disabled={busy || !active} /></label>
-        <button className={`${s.button} ${s.primary}`} disabled={busy || !active}>{busy ? 'Creating…' : 'Create invite'}</button>
-      </form>
-      {billing && !billing.subscription?.active && <p className={s.muted}><Link className="underline" href="/broker/plans">Choose a plan</Link> to invite agents.</p>}
-      {error && <p className={s.inlineError} role="alert">{error}</p>}
-    </section>
-    {request.error ? <div className={s.error} role="alert">Could not load agents. <button className={s.button} onClick={request.retry}>Try again</button></div> : !request.data ? <BrokerAgentsSkeleton /> : <>
-      <section className={`${s.card} ${s.section}`}><h2>Team</h2>{request.data.items.length ? <table className={s.table}>
-        <thead><tr>{['Agent', 'Role', 'Allocation', 'Portfolio', 'Actions'].map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
-        <tbody>{request.data.items.map(agent => <Row key={`${agent.user_id}:${agent.revision}`} agent={agent} bid={bid} refresh={refreshTeam}
-          lastBroker={agent.role === 'broker' && agent.active && team.data === 1} />)}</tbody>
-      </table> : <p className={s.muted}>No team members on this page.</p>}</section>
-      <section className={`${s.card} ${s.section}`}><h2>Pending invitations</h2>{request.data.invitations.length ? <table className={s.table}>
-        <thead><tr>{['Email', 'Allocation', 'Expires', 'Actions'].map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
-        <tbody>{request.data.invitations.map(item => <tr key={item.invitation_id}>
-          <td data-label="Email">{item.email}</td><td data-label="Allocation">{item.property_limit} properties</td><td data-label="Expires">Expires {brokerageDate(item.expires_at)}</td>
-          <td data-label="Actions"><button className={s.button} onClick={() => { setDialogError(''); setRevoke(item) }}>Revoke</button></td>
-        </tr>)}</tbody>
-      </table> : <p className={s.muted}>No pending invitations on this page.</p>}</section>
-      {Boolean(offset || request.data.items.length === PAGE_SIZE || request.data.invitations.length === PAGE_SIZE) && <div className={s.dialogActions}>
-        <button className={s.button} disabled={!offset} onClick={() => setOffset(value => value - PAGE_SIZE)}>Previous page</button>
-        <button className={s.button} disabled={request.data.items.length < PAGE_SIZE && request.data.invitations.length < PAGE_SIZE} onClick={() => setOffset(value => value + PAGE_SIZE)}>Next page</button>
-      </div>}
+    <div className={s.searchRow}><SearchBox label="Search agents by name or email" />
+      {company && <span>{company.seats_reserved} of {company.seat_limit} seats used, {company.allocated_properties.toLocaleString()} of {company.property_limit.toLocaleString()} properties allocated</span>}</div>
+    {billing && !billing.subscription?.active && <p className={s.muted}><Link className="underline" href="/broker/plans">Choose a plan</Link> to invite agents.</p>}
+    {request.error ? <div className={s.error} role="alert">Could not load agents. <button className={s.button} onClick={request.retry}>Try again</button></div> : !data ? <BrokerAgentsSkeleton /> : <>
+      <section className={`${s.card} ${s.section}`}><h2>All agents</h2>
+        <p className={s.muted}>{data.total != null ? `${data.total} ${data.total === 1 ? 'person' : 'people'}${search ? ` matching “${search}”` : ' on your team'}` : 'Your team'}. Due and overdue are this month&apos;s touchpoints.</p>
+        {data.items.length ? <table className={`${s.table} ${s.agentsTable}`}>
+          <thead><tr>{['Agent', 'Clients', 'Active', 'Allocation', 'Stored', 'Due / overdue'].map(label => <th scope="col" key={label}>{label}</th>)}<th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+          <tbody>{data.items.map(agent => <AgentRow key={`${agent.user_id}:${agent.revision}`} agent={agent} bid={bid} refresh={refresh}
+            lastBroker={agent.role === 'broker' && agent.active && (brokers ?? 1) <= 1} />)}</tbody>
+        </table> : <p className={`${s.muted} mt-4`}>{search ? 'No agents match this search.' : 'No team members on this page.'}</p>}
+        <PortfolioPager offset={offset} hasNext={data.items.length === PAGE_SIZE || data.invitations.length === PAGE_SIZE}
+          onChange={value => setFilter({ page: value ? String(value / PAGE_SIZE + 1) : '' })} />
+      </section>
+      {!search && <section className={`${s.card} ${s.section}`}><h2>Pending invitations</h2><p className={s.muted}>Each one holds a seat until it is accepted, revoked or expires.</p>
+        {data.invitations.length ? <table className={s.table}>
+          <thead><tr>{['Email', 'Allocation', 'Expires'].map(label => <th scope="col" key={label}>{label}</th>)}<th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+          <tbody>{data.invitations.map(item => <tr key={item.invitation_id}>
+            <td data-label="Email">{item.email}</td><td data-label="Allocation">{item.property_limit} properties</td><td data-label="Expires">{brokerageDate(item.expires_at)}</td>
+            <td><button className={s.button} onClick={() => { setError(''); setRevoke(item) }}>Revoke</button></td>
+          </tr>)}</tbody>
+        </table> : <p className={`${s.muted} mt-4`}>No pending invitations.</p>}</section>}
     </>}
-    {invite && <BrokerDialog title="Invite created" onClose={() => setInvite(null)}>
-      <p>Share this link with <strong>{invite.email}</strong>. It&apos;s shown only once and works for 7 days. We don&apos;t email it, so send it yourself.</p>
-      <label className={s.dialogField}>Invitation link<input className={s.input} value={invite.url} readOnly onFocus={event => event.target.select()} /></label>
-      {dialogError && <p className={s.inlineError} role="alert">{dialogError}</p>}
-      <div className={s.dialogActions}><button className={s.button} onClick={async () => {
-        try { await copyText(invite.url); setCopied(true); setDialogError('') }
-        catch { setDialogError('Could not copy the link. Select it and copy it manually.') }
-      }}>{copied ? 'Copied' : 'Copy link'}</button><button className={`${s.button} ${s.primary}`} onClick={() => setInvite(null)}>Done</button></div>
-    </BrokerDialog>}
+    {inviting && <InviteDialog bid={bid} seats={company ? Math.max(0, company.seat_limit - company.seats_reserved) : undefined}
+      properties={company ? Math.max(0, company.property_limit - company.allocated_properties) : undefined}
+      onClose={() => setFilter({ invite: '' }, true)} onCreated={refresh} />}
     {revoke && <BrokerDialog title="Revoke invitation?" onClose={() => { if (!busy) setRevoke(null) }}>
       <p>The link for <strong>{revoke.email}</strong> will stop working.</p>
-      {dialogError && <p className={s.inlineError} role="alert">{dialogError}</p>}
+      {error && <p className={s.inlineError} role="alert">{error}</p>}
       <div className={s.dialogActions}><button className={s.button} disabled={busy} onClick={() => setRevoke(null)}>Cancel</button>
         <button className={`${s.button} ${s.danger}`} disabled={busy} onClick={() => void revokeInvite()}>Revoke invitation</button></div>
     </BrokerDialog>}
