@@ -30,7 +30,7 @@ for (const theme of ['light','dark']) for (const kind of ['shield','signed-in','
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
  })
 }
-test('missing property uses framework not-found and search forwards q', async ({page}) => {
+test('missing property shows the not-found page and search forwards q', async ({page}) => {
  await setup(page,true,'light')
  await page.goto('/manage-properties/missing-test-property')
  await expect(page.locator('#status-heading')).toHaveText("We couldn't find that property")

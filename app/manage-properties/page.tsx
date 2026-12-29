@@ -1,7 +1,7 @@
 "use client";
 import { useCapabilities } from "@/components/billing/capabilities";
 import React, { useEffect, useState, useCallback, Suspense } from 'react'
-import { notFound, useRouter, useSearchParams, useParams, usePathname } from 'next/navigation';
+import { useRouter, useSearchParams, useParams, usePathname } from 'next/navigation';
 import { PropertiesWorkspace } from '@/components/manage-properties/workspace';
 
 import { getBrokerContext } from '@/lib/brokerages';
@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { propertyAPI, processAPI, documentAPI, PropertyResponse, ProcessSummaryResponse, MessageResponse, CMAResponse, getCurrentUserId } from '@/lib/api';
 import { Document, Packer, Paragraph, TextRun, HeadingLevel, AlignmentType, Table, TableRow, TableCell, WidthType, BorderStyle } from 'docx';
 import { PropertiesSkeleton } from "@/components/skeletons/pages"
+import { NotFoundPage } from '@/components/status-pages/not-found-page';
 
 
 
@@ -109,12 +110,21 @@ const Page = () => {
     const routeParams = useParams<{ id?: string }>();
     const pathname = usePathname();
     const basePath = pathname.startsWith('/manage-properties') ? '/manage-properties' : '/properties';
-    const selectedId = routeParams.id ?? searchParams.get('id') ?? searchParams.get('property');
+    const urlId = routeParams.id ?? searchParams.get('id') ?? searchParams.get('property');
+    // The URL updates in a transition, after the deleted property has already left the list. Until it
+    // catches up, its old ID means "nothing selected", not "property not found".
+    const [deletedId, setDeletedId] = useState<string | null>(null);
+    const selectedId = urlId === deletedId ? null : urlId;
+    const isLeavingDeleted = deletedId !== null && routeParams.id === deletedId;
     const selectedProperty = properties.find(p => p.id === selectedId) ?? null;
     const closePropertyParam = () => {
         const params = new URLSearchParams(searchParams.toString());
         params.delete('id'); params.delete('property');
-        router.push(`${basePath}?${params}`, { scroll: false });
+        const query = params.toString();
+        const href = query ? `${basePath}?${query}` : basePath;
+        // Replace, so Back doesn't return to the closed property. On the list page only the query changes.
+        if (routeParams.id) router.replace(href, { scroll: false });
+        else window.history.replaceState(null, '', href);
     };
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -548,7 +558,7 @@ const Page = () => {
     };
 
     // Confirm and execute delete
-    const confirmDelete = useCallback(async () => {
+    const confirmDelete = async () => {
         if (!propertyToDelete || properties.some(property => property.id === propertyToDelete && property.brokerageStatus)) return;
 
         const userId = getCurrentUserId();
@@ -565,6 +575,7 @@ const Page = () => {
             await propertyAPI.delete(propertyToDelete);
 
             // Remove from local state after successful API delete
+            setDeletedId(propertyToDelete);
             setProperties(prev => prev.filter(p => p.id !== propertyToDelete));
             if (selectedId === propertyToDelete) closePropertyParam();
             showToast('Property deleted successfully!', 'success');
@@ -577,7 +588,7 @@ const Page = () => {
             setIsDeleteModalOpen(false);
             setPropertyToDelete(null);
         }
-    }, [propertyToDelete, properties]);
+    };
 
     // Open restart process modal
     const handleOpenEditModal = useCallback((property: Property) => {
@@ -668,11 +679,13 @@ const Page = () => {
         transferredAt: selectedProperty.transferredAt,
     } : null;
 
-    if (selectedId && !isLoading && !error && !selectedProperty) notFound();
+    // Rendered here rather than with notFound(): Next only clears its not-found boundary when the pathname
+    // changes, so on ?id= URLs the 404 would stay up after moving to another property or back to the list.
+    if (selectedId && !isLoading && !error && !selectedProperty) return <NotFoundPage />;
 
     return (
         <div className="properties-page h-full min-h-0 bg-page text-ink font-manrope">
-            <PropertiesWorkspace properties={properties} selectedId={selectedId} isLoading={isLoading}
+            <PropertiesWorkspace properties={properties} selectedId={selectedId} isLoading={isLoading || isLeavingDeleted}
                 error={error} onRetry={() => { setError(null); void fetchPropertiesWithStatus(); }}
                 cmaMap={canValue && cmaRevision === accessRevision ? cmaMap : new Map()}>
                 {selectedProperty && selectedDetail && <PropertyDetailPanel key={`${selectedProperty.id}:${selectedProperty.processId}:${selectedProperty.detailedStatus}:${selectedProperty.brokerageStatus}`}

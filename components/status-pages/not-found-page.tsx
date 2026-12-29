@@ -7,6 +7,7 @@ import { isAuthenticated } from '@/lib/api'
 import { usePageState } from '@/common/layout/page-state'
 import { StatusCard } from './status-card'
 const subscribe = () => () => {}
+const TITLE = 'Page not found · Viano'
 
 export function NotFoundPage() {
     const { setNotFound } = usePageState()
@@ -15,8 +16,13 @@ export function NotFoundPage() {
     const property = /^\/(manage-properties|properties)\/[^/]+\/?$/.test(pathname) || (typeof window !== 'undefined' && ['id', 'property'].some(key => new URLSearchParams(window.location.search).has(key)))
     useLayoutEffect(() => {
         setNotFound(true)
-        document.title = 'Page not found · Viano'
-        return () => setNotFound(false)
+        const previousTitle = document.title
+        document.title = TITLE
+        return () => {
+            setNotFound(false)
+            // Staying on the same route sets no new title; if the next page already set its own, keep it.
+            if (document.title === TITLE) document.title = previousTitle
+        }
     }, [setNotFound])
     const card = <StatusCard kind={property ? 'property' : 'page'} signedIn={signedIn} />
     if (signedIn) return card
